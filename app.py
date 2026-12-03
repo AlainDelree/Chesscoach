@@ -4440,6 +4440,16 @@ _EDITOR_STATUS_MESSAGES = {
 }
 
 
+def _editor_status_problems(status: int) -> list[str]:
+    """Traduit un `chess.Board.status()` non valide en messages compréhensibles
+    (_EDITOR_STATUS_MESSAGES ci-dessus) — extrait de on_editor_validate pour
+    être réutilisé tel quel par le mode "Poser une position" (issue #164,
+    on_finale_pose_check/on_finale_start_position ci-dessous), jamais une
+    seconde liste de messages."""
+    problems = [msg for flag, msg in _EDITOR_STATUS_MESSAGES.items() if status & flag]
+    return problems or ["Position invalide."]
+
+
 @socketio.on("editor_validate")
 def on_editor_validate(data):
     """Éditeur de position (issue #16) : valide en direct, via python-chess
@@ -4459,10 +4469,120 @@ def on_editor_validate(data):
         emit("editor_validate_response", {"valid": True, "problems": []})
         return
 
-    problems = [msg for flag, msg in _EDITOR_STATUS_MESSAGES.items() if status & flag]
-    if not problems:
-        problems = ["Position invalide."]
-    emit("editor_validate_response", {"valid": False, "problems": problems})
+    emit("editor_validate_response", {"valid": False, "problems": _editor_status_problems(status)})
+
+
+# =============================================================================
+# Mode "Poser une position" du panneau "Travail de finales" (issue #164) :
+# pose de pièces directement dans l'onglet finale (palette/FEN/pose/validation
+# PARTAGÉS avec l'éditeur de position ci-dessus côté client — static/editor.js
+# et static/finale_pose.js, jamais dupliqués), vérification continue côté
+# serveur (légalité + fin de partie immédiate + issue théorique, cette
+# dernière en réutilisant _verifier_position_depart_finale TELLE QUELLE,
+# écrite par l'issue #163 précisément pour cette réutilisation), puis
+# lancement immédiat sans passer par l'enregistrement dans data/finales.json.
+# =============================================================================
+
+@socketio.on("finale_pose_check")
+def on_finale_pose_check(data):
+    """Vérification affichée en continu sous l'échiquier de pose (issue
+    #164, point 2) : légalité (même validation/mêmes messages que l'éditeur
+    de position, _editor_status_problems ci-dessus — jamais une seconde
+    liste), puis, si légale et qu'un camp d'Alain est fourni, fin de partie
+    immédiate et issue théorique DU POINT DE VUE de ce camp
+    (_verifier_position_depart_finale, réutilisée sans aucune modification
+    depuis l'import PGN). N'écrit jamais rien."""
+    fen = ((data or {}).get("fen") or "").strip()
+    try:
+        board = chess.Board(fen)
+    except Exception:
+        emit("finale_pose_check_response", {"valid": False, "problems": ["FEN invalide."]})
+        return
+
+    status = board.status()
+    if status != chess.STATUS_VALID:
+        emit("finale_pose_check_response", {"valid": False, "problems": _editor_status_problems(status)})
+        return
+
+    camp_alain = ((data or {}).get("camp_alain") or "").strip()
+    if camp_alain not in ("blancs", "noirs"):
+        emit("finale_pose_check_response", {"valid": True, "problems": [], "fen": board.fen()})
+        return
+
+    verif = _verifier_position_depart_finale(board, camp_alain)
+    emit("finale_pose_check_response", {"valid": True, "problems": [], "fen": board.fen(), **verif})
+
+
+@socketio.on("finale_start_position")
+def on_finale_start_position(data):
+    """Bouton "Lancer" du mode "Poser une position" (issue #164, point 3) :
+    démarre une finale directement depuis une FEN et un camp fournis par le
+    client, REVALIDÉS intégralement ici (jamais de confiance dans un
+    résultat de finale_pose_check) — met à jour le même état serveur que
+    on_finale_start (camp d'Alain, camp perdant pour les hachures, nom,
+    description, démonstration éteinte) et répond par le MÊME événement
+    "finale_started" que le jeu normal/finale_start, pour que les
+    hachures/les trois cases d'aide/"Commenter chaque coup"/"Reprendre mon
+    coup"/l'abandon fonctionnent sans changement.
+
+    Pour une position posée, le camp perdant (utilisé pour les hachures)
+    est celui qui n'est PAS joué par Alain (pas de notion de "camp qui n'a
+    que son roi" propre à une position arbitraire) ; le nom par défaut est
+    "Position posée", la description par défaut un texte neutre qui invite
+    le coach à commenter la technique sans présupposer de thème."""
+    global _finale_camp_alain, _finale_camp_perdant, _finale_nom, _finale_description, _finale_demo_active, _finale_demo_board
+
+    if not engine_manager:
+        emit("finale_error", {"error": "stockfish_indisponible"})
+        return
+
+    camp_alain = ((data or {}).get("camp_alain") or "").strip()
+    if camp_alain not in ("blancs", "noirs"):
+        emit("finale_error", {"error": "champs_invalides"})
+        return
+
+    fen = ((data or {}).get("fen") or "").strip()
+    try:
+        board = chess.Board(fen)
+    except Exception:
+        emit("finale_error", {"error": "position_illegale", "problems": ["FEN invalide."]})
+        return
+    status = board.status()
+    if status != chess.STATUS_VALID:
+        emit("finale_error", {"error": "position_illegale", "problems": _editor_status_problems(status)})
+        return
+
+    nom = ((data or {}).get("nom") or "").strip() or "Position posée"
+    description = ((data or {}).get("description") or "").strip() or (
+        "Position posée manuellement par Alain — commentez la technique à "
+        "employer pour mener cette position à bien, sans présupposer de "
+        "thème particulier."
+    )
+
+    camp_alain_color = chess.WHITE if camp_alain == "blancs" else chess.BLACK
+    _finale_camp_alain = camp_alain
+    _finale_camp_perdant = chess.BLACK if camp_alain == "blancs" else chess.WHITE
+    _finale_nom = nom
+    _finale_description = description
+    _finale_demo_active = False
+    _finale_demo_board = None
+
+    coup_ouverture = None
+    if board.turn != camp_alain_color and not board.is_game_over():
+        move = engine_manager.get_move_finales(board, think_time=0.5)
+        if move:
+            board.push(move)
+            coup_ouverture = move.uci()
+
+    emit("finale_started", {
+        "fen": board.fen(),
+        "camp_alain": _finale_camp_alain,
+        "nom": _finale_nom,
+        "description": _finale_description,
+        "coup_ouverture": coup_ouverture,
+        "king_restricted_squares": _finale_restricted_king_squares(board, _finale_camp_perdant),
+        "position_posee": True,
+    })
 
 
 @socketio.on("finale_start")
@@ -4542,7 +4662,16 @@ def on_finale_demo_start(data):
     Stockfish (_finale_demo_source == "pgn") — sinon repli sur Stockfish
     comme avant, avec un message explicite sur la raison du repli
     (_finale_demo_source_message, transmis au client pour affichage, texte
-    fixe du programme, jamais via le coach)."""
+    fixe du programme, jamais via le coach).
+
+    Issue #164, point 5 : une position posée (finale_start_position) n'a
+    pas d'entrée dans data/finales.json, donc pas de `finale_id` à
+    résoudre — si aucune entrée ne correspond mais que l'état serveur
+    courant (_finale_camp_alain) montre qu'une position posée est
+    actuellement active, on le réutilise directement (camp/nom/description
+    déjà fixés par finale_start_position) plutôt que de refuser la
+    démonstration. Sans position posée NI entrée valide, comportement
+    inchangé (erreur "finale_inconnue")."""
     global _finale_camp_alain, _finale_camp_perdant, _finale_nom, _finale_description, _finale_demo_active, _finale_demo_board
     global _finale_demo_source, _finale_demo_pgn_moves, _finale_demo_history, _finale_demo_cursor
 
@@ -4552,15 +4681,24 @@ def on_finale_demo_start(data):
 
     finale_id = (data or {}).get("id", "")
     entry = finales.get_finale_by_id(finale_id)
-    if not entry:
+    fen_bibliotheque = None
+    if entry:
+        camp_alain_def = entry["camp_alain"]
+        nom = entry["nom"]
+        description = entry["description"]
+        fen_bibliotheque = entry["fen"]
+    elif _finale_camp_alain is not None:
+        camp_alain_def = _finale_camp_alain
+        nom = _finale_nom
+        description = _finale_description
+    else:
         emit("finale_error", {"error": "finale_inconnue"})
         return
 
-    camp_alain_def = entry["camp_alain"]
     _finale_camp_alain = camp_alain_def
     _finale_camp_perdant = chess.BLACK if camp_alain_def == "blancs" else chess.WHITE
-    _finale_nom = entry["nom"]
-    _finale_description = entry["description"]
+    _finale_nom = nom
+    _finale_description = description
     _finale_demo_active = True
 
     board = None
@@ -4571,7 +4709,10 @@ def on_finale_demo_start(data):
         except ValueError:
             board = None
     if board is None:
-        board = chess.Board(entry["fen"])
+        if fen_bibliotheque is None:
+            emit("finale_error", {"error": "finale_inconnue"})
+            return
+        board = chess.Board(fen_bibliotheque)
     # Issue #29 : plateau tenu côté serveur pour toute la durée de la
     # démonstration (voir le commentaire sur _finale_demo_board ci-dessus),
     # pas reconstruit depuis une FEN client à chaque demi-coup.

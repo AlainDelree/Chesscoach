@@ -2140,6 +2140,11 @@
           <div id="finale-extra-controls">
             <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
               <button type="button" id="finale-restart-btn" onclick="restartCurrentFinale()">Recommencer cette finale</button>
+              <!-- "Modifier la position" (issue #164) : uniquement visible
+                   tant qu'une position posée est actuellement active (voir
+                   finale_pose.js, _finalePoseOnLaunched) — revient au mode
+                   pose avec la dernière position lancée, pour la retoucher. -->
+              <button type="button" id="finale-pose-edit-again-btn" onclick="modifierPositionPosee()" style="display:none;">Modifier la position</button>
             </div>
             <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap; margin-top:6px;">
               <button type="button" id="finale-demo-toggle-btn" onclick="toggleFinaleDemo()">Voir une démonstration</button>
@@ -2210,6 +2215,54 @@
 
               <div id="finale-pgn-import-status" style="font-size:0.78rem; color:var(--cc-text-muted);"></div>
             </div>
+
+            <!-- "Poser une position" (issue #164) : bouton + panneau, même
+                 disposition repliable que "Importer un PGN" ci-dessus —
+                 réutilise l'éditeur de position existant (palette/pose/FEN/
+                 validation, static/editor.js), jamais dupliqué. Testé
+                 utilisable dès ~360px (mise en page en colonne, contrôles
+                 pleine largeur). -->
+            <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap; margin-top:6px;">
+              <button type="button" id="finale-pose-toggle-btn" onclick="toggleFinalePosePanel()">Poser une position</button>
+            </div>
+            <div id="finale-pose-panel" style="display:none; flex-direction:column; gap:6px; margin-top:6px; padding:8px; border:1px solid var(--cc-border, #555); border-radius:6px;">
+              <div id="finale-pose-palette" style="display:flex; flex-wrap:wrap; gap:4px;"></div>
+              <div id="finale-pose-trash" style="padding:6px; border:1px dashed var(--cc-accent); border-radius:4px; font-size:0.78rem; color:var(--cc-text-muted); text-align:center;">
+                Glisser une pièce ici pour la retirer de l'échiquier
+              </div>
+              <div style="display:flex; gap:12px; align-items:center; flex-wrap:wrap; font-size:0.82rem;">
+                <label><input type="radio" name="finale-pose-trait" id="finale-pose-trait-blancs" value="blancs" checked onchange="finalePoseTraitChange()"> Trait aux Blancs</label>
+                <label><input type="radio" name="finale-pose-trait" value="noirs" onchange="finalePoseTraitChange()"> Trait aux Noirs</label>
+              </div>
+              <div style="display:flex; gap:12px; align-items:center; flex-wrap:wrap; font-size:0.82rem;">
+                <span style="color:var(--cc-text-muted);">Alain joue :</span>
+                <label><input type="radio" name="finale-pose-camp-alain" id="finale-pose-camp-alain-blancs" value="blancs" checked onchange="finalePoseCampAlainChange()"> les Blancs</label>
+                <label><input type="radio" name="finale-pose-camp-alain" id="finale-pose-camp-alain-noirs" value="noirs" onchange="finalePoseCampAlainChange()"> les Noirs</label>
+              </div>
+              <div id="finale-pose-validation-status" style="font-size:0.82rem;"></div>
+              <input id="finale-pose-nom" type="text" placeholder="Nom (optionnel — « Position posée » par défaut)" style="width:100%; box-sizing:border-box;">
+              <input id="finale-pose-description" type="text" placeholder="Description (optionnelle)" style="width:100%; box-sizing:border-box;">
+              <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
+                <button type="button" id="finale-pose-clear-btn" onclick="clearFinalePoseBoard()">Vider</button>
+                <button type="button" id="finale-pose-launch-btn" onclick="lancerPositionPosee()" disabled>Lancer</button>
+              </div>
+              <div id="finale-pose-status" style="font-size:0.78rem; color:var(--cc-text-muted);"></div>
+            </div>
+            <!-- "Enregistrer dans une liste" (issue #164, point 6) :
+                 uniquement visible après le lancement réussi d'une position
+                 posée (_finalePoseOnLaunched, finale_pose.js) — réutilise
+                 finale_add (issue #13) tel quel. -->
+            <div id="finale-pose-save-panel" style="display:none; flex-direction:column; gap:6px; margin-top:6px; padding:8px; border:1px solid var(--cc-border, #555); border-radius:6px;">
+              <input id="finale-pose-save-nom" type="text" placeholder="Nom" style="width:100%; box-sizing:border-box;">
+              <input id="finale-pose-save-description" type="text" placeholder="Description / thème" style="width:100%; box-sizing:border-box;">
+              <select id="finale-pose-save-categorie" class="cc-select" style="width:auto;">
+                <option value="finale" selected>Finale</option>
+                <option value="mat">Mat</option>
+              </select>
+              <button type="button" id="finale-pose-save-btn" onclick="enregistrerPositionPoseeCommeFinale()">Enregistrer dans une liste</button>
+              <div id="finale-pose-save-status" style="font-size:0.78rem; color:var(--cc-text-muted);"></div>
+            </div>
+
             <!-- Issue #156 : trois cases indépendantes et combinables pour
                  régler l'aide reçue, de la moins aidée (tout décoché, sauf
                  hachures par défaut) à la plus aidée. Mémorisées entre
@@ -2592,6 +2645,7 @@
   <script src="{{ url_for('static', filename='finales.js') }}"></script>
   <script src="{{ url_for('static', filename='finale_pgn_import.js') }}"></script>
   <script src="{{ url_for('static', filename='editor.js') }}"></script>
+  <script src="{{ url_for('static', filename='finale_pose.js') }}"></script>
   <script src="{{ url_for('static', filename='controls.js') }}"></script>
   <script src="{{ url_for('static', filename='mobile_game.js') }}"></script>
   <script>

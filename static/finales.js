@@ -44,6 +44,14 @@ let finaleList       = [];    // bibliothèque reçue du serveur (finale_list_re
 // restartCurrentFinale()/startFinaleDemo(), qui n'ont pas d'autre moyen de
 // savoir quelle liste est "la" liste active une fois les deux peuplées.
 let finaleActiveSelectId = "finale-select";
+// Issue #164 : vrai quand la finale actuellement active (finaleGame) a été
+// démarrée par finale_start_position (mode "Poser une position", panneau
+// de pose du mode finale) plutôt que finale_start (bibliothèque) — relu par
+// restartCurrentFinale()/startFinaleDemo() ci-dessous, et par finale_pose.js
+// pour afficher/masquer "Modifier la position"/"Enregistrer dans une
+// liste". Mis à jour UNIQUEMENT par socket.on("finale_started"), d'après
+// data.position_posee.
+let finaleCurrentIsPose = false;
 let finaleFenAvantCoup = null; // FEN juste avant le dernier coup d'Alain (issue #13, "Reprendre mon coup")
 // Commentaire automatique du coup qui vient d'être joué (issue #105) — voir
 // le commentaire équivalent dans opening.js (_openingCommentPending).
@@ -474,6 +482,12 @@ function onMatSelectChange() {
 // (finaleActiveSelectId — "Finales" ou "Mats", peu importe lequel a servi en
 // dernier), en cours de partie comme après une fin de partie.
 function restartCurrentFinale() {
+  // Issue #164 : la finale active est une position posée (pas d'entrée de
+  // bibliothèque à relire dans le menu) — rejoue sa FEN de départ.
+  if (finaleCurrentIsPose) {
+    if (typeof relancerPositionPosee === "function") relancerPositionPosee();
+    return;
+  }
   const selectEl = document.getElementById(finaleActiveSelectId);
   if (!selectEl) return;
   loadSelectedFinale(selectEl.value);
@@ -516,18 +530,25 @@ function loadSelectedFinale(id) {
 }
 
 function startFinaleDemo() {
-  // Issue #157 : relit le menu ACTIF ("Finales" ou "Mats"), pas toujours
-  // #finale-select — voir le commentaire de restartCurrentFinale.
-  const selectEl = document.getElementById(finaleActiveSelectId);
   const statusEl = document.getElementById("finale-status");
-  const id = selectEl ? selectEl.value : "";
-  if (!id) {
-    if (statusEl) statusEl.textContent = "Choisissez d'abord une finale ou un mat dans la liste.";
-    return;
+  // Issue #164 : une position posée (finaleCurrentIsPose) n'a pas d'entrée
+  // de bibliothèque — le serveur retombe alors sur son propre état déjà
+  // fixé par finale_start_position (voir app.py on_finale_demo_start),
+  // tant que la FEN de la partie en cours est transmise ci-dessous.
+  let id = "";
+  if (!finaleCurrentIsPose) {
+    // Issue #157 : relit le menu ACTIF ("Finales" ou "Mats"), pas toujours
+    // #finale-select — voir le commentaire de restartCurrentFinale.
+    const selectEl = document.getElementById(finaleActiveSelectId);
+    id = selectEl ? selectEl.value : "";
+    if (!id) {
+      if (statusEl) statusEl.textContent = "Choisissez d'abord une finale ou un mat dans la liste.";
+      return;
+    }
+    const entry = finaleList.find((f) => f.id === id);
+    const descEl = document.getElementById("finale-description");
+    if (descEl) descEl.textContent = entry ? entry.description : "";
   }
-  const entry = finaleList.find((f) => f.id === id);
-  const descEl = document.getElementById("finale-description");
-  if (descEl) descEl.textContent = entry ? entry.description : "";
 
   ensureModeSwitchClean("finale");
   // Nouvelle démonstration (issue #64) : l'historique du chat envoyé à
@@ -556,7 +577,8 @@ function startFinaleDemo() {
   // data/finales.json (voir app.py on_finale_demo_start). Rien n'est envoyé
   // si aucune partie n'est encore en cours — le serveur retombe alors sur la
   // FEN de départ, comportement inchangé.
-  const payload = { id };
+  const payload = {};
+  if (id) payload.id = id;
   if (finaleActive && finaleGame) payload.fen = finaleGame.fen();
   socket.emit("finale_demo_start", payload);
 }
@@ -764,6 +786,24 @@ if (typeof socket !== "undefined") {
     if (_finaleCommentWait) { _finaleCommentWait.finish(); _finaleCommentWait = null; }
     finaleCampAlain = data.camp_alain === "noirs" ? "noirs" : "blancs";
     finaleKingRestrictedSquares = data.king_restricted_squares || [];
+    // Issue #164 : position posée (finale_start_position) ou finale de la
+    // bibliothèque (finale_start) — mêmes données reçues ci-dessus, seule
+    // l'origine diffère pour "Recommencer"/"Modifier la position"/
+    // "Enregistrer dans une liste" (finale_pose.js) et "Camps inversés"
+    // (sans effet pour une position posée, le camp étant déjà choisi
+    // directement dans le panneau de pose).
+    finaleCurrentIsPose = !!data.position_posee;
+    const inverserCb = document.getElementById("finale-inverser-camps");
+    if (inverserCb) {
+      if (finaleCurrentIsPose) inverserCb.disabled = true;
+      const inverserLabel = inverserCb.closest("label");
+      if (inverserLabel) {
+        inverserLabel.title = finaleCurrentIsPose
+          ? "Sans effet pour une position posée : le camp d'Alain est déjà choisi directement dans le panneau de pose."
+          : "";
+      }
+    }
+    if (typeof _finalePoseOnLaunched === "function") _finalePoseOnLaunched(finaleCurrentIsPose);
     _finaleClearHintEtCoupDu();
     // Issue #160 : nouvelle finale — finaleGame est toujours reconstruit
     // ci-dessus (new Chess(data.fen)), aucun coup de la trace précédente
@@ -1131,6 +1171,10 @@ if (typeof socket !== "undefined") {
       ? "Stockfish indisponible sur ce système."
       : (err === "finale_inconnue")
       ? "Position de finale inconnue."
+      : (err === "position_illegale")
+      ? "Position posée illégale, refusée par le serveur."
+      : (err === "champs_invalides")
+      ? "Champs invalides (camp d'Alain)."
       : (err === "no_api_key")
       ? "Clé API Claude manquante — configurez-la dans les paramètres."
       : (err === "coup_illegal")

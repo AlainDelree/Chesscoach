@@ -128,6 +128,10 @@ d'Alain), sans aller-retour serveur.
 **Éditeur de position** : hors périmètre de cette fiche (voir `editor.js`/
 `saveEditorPositionAsFinale` — peut alimenter la même bibliothèque via
 `finale_add`, mais ne fait pas partie du jeu normal du mode finales).
+Depuis l'issue #164, `editor.js` partage aussi son mécanisme de pose/
+palette/FEN avec le mode "Poser une position" DE CETTE FICHE (voir plus
+bas) — son propre comportement (validation `editor_validate`, pas de
+démarrage de partie) reste inchangé.
 
 ## Import PGN (issue #163)
 
@@ -210,6 +214,80 @@ de collision — jamais d'écrasement d'un fichier existant.
 Après un enregistrement réussi : la liste concernée (`finaleList`,
 `populateFinaleSelect()`) est rafraîchie côté client et un message confirme
 nom + liste.
+
+## Mode "Poser une position" (issue #164)
+
+Bouton "Poser une position" (`#finale-extra-controls`) : réutilise
+l'échiquier partagé (`#board`) comme échiquier de POSE — palette/pose par
+clic ou glisser-déposer/suppression/construction de la FEN PARTAGÉES avec
+l'éditeur de position (`static/editor.js`), jamais dupliquées
+(`EDITOR_PALETTE_CONTAINER_IDS`/`EDITOR_TRASH_IDS` pour deux conteneurs,
+`editorPoseActive` pour activer `onEditorBoardClick` sur `#board` pendant
+la pose, `_editorResetState()`/`editorBuildFen()` réutilisées telles
+quelles). `_editorNotifyPositionChanged()` (editor.js) priorise TOUJOURS
+`activeMode === "editor"` → `editor_validate` (comportement de l'onglet
+"Éditeur de position" strictement inchangé), et sinon, si
+`editorPoseActive`, route vers `finalePoseCheck()` (`static/finale_pose.js`).
+Les radios trait/camp d'Alain du panneau de pose ont leur propre `name`
+(`finale-pose-trait`/`finale-pose-camp-alain`, distinct de celui de
+l'éditeur autonome — deux groupes de radios de même `name` s'exclu(ai)ent
+mutuellement dans le navigateur même sur deux panneaux différents).
+
+**Vérification continue** (`finale_pose_check`, app.py) : légalité (même
+table de messages que l'éditeur, `_editor_status_problems`, extraite de
+`on_editor_validate` pour n'être écrite qu'une fois) puis, si légale,
+`_verifier_position_depart_finale` — RÉUTILISÉE TELLE QUELLE depuis
+l'import PGN (issue #163, voir plus haut) : fin de partie immédiate,
+verdict Syzygy exact (≤5 pièces, rois compris) ou repli Stockfish au seuil
+`config.FINALE_IMPORT_SEUIL_NULLE_CP`. Nulle/perdante pour Alain ou fin de
+partie immédiate : jamais bloquant, juste un avertissement (texte "⚠",
+nécessite "Lancer quand même" côté client, `confirm()`) — une position
+nulle volontairement travaillée (type Philidor) reste lançable sans
+friction. Nuance non couverte par `_verifier_position_depart_finale`
+elle-même (pas une seconde vérification, un texte ajouté côté client
+uniquement, `static/finale_pose.js`, `_finalePoseVerdictMessage`) :
+estimation Stockfish toujours annoncée comme telle ("probablement
+gagnante/nulle/perdante", jamais une certitude), verdict Syzygy "gagnant"/
+"nulle" accompagné d'un rappel textuel "sous réserve de la règle des 50
+coups en cas de jeu non optimal".
+
+**Lancement** (`finale_start_position`, app.py) : revalide intégralement
+FEN + camp côté serveur (jamais confiance dans un résultat de
+`finale_pose_check`), met à jour exactement le même état serveur que
+`finale_start` (`_finale_camp_alain`/`_finale_camp_perdant`/`_finale_nom`/
+`_finale_description`, démonstration éteinte) et répond par le MÊME
+événement `finale_started` (champ additionnel `position_posee: true`) —
+hachures/trois cases d'aide/"Commenter chaque coup"/"Reprendre mon coup"/
+abandon fonctionnent donc sans aucun changement. Camp perdant (hachures) =
+camp NON joué par Alain (pas de notion de "camp qui n'a que son roi" pour
+une position arbitraire — peut donc hachurer un roi qui n'est pas seul).
+Nom par défaut "Position posée", description par défaut un texte neutre
+invitant le coach à commenter la technique sans présupposer de thème.
+"Camps inversés" est désactivé avec une infobulle d'explication dès que
+`data.position_posee` est vrai (`finales.js`, `socket.on("finale_started")`)
+— sans effet pour une position posée, le camp étant déjà choisi directement.
+
+**Démonstration** (point 5) : fonctionne aussi pour une position posée —
+`on_finale_demo_start` retombe sur l'état serveur déjà fixé par
+`finale_start_position` (camp/nom/description) quand `finale_id` ne
+correspond à aucune entrée de bibliothèque MAIS qu'une position posée est
+active, au lieu de refuser avec `finale_inconnue`.
+
+**Redémarrage rapide/retouche** (point 4) : `_finalePoseStartFen`/
+`CampAlain`/`Nom`/`Description` (`finale_pose.js`) retiennent la FEN/le
+camp/le nom/la description du DERNIER lancement réussi (pas la position
+médiane de la partie) — "Recommencer cette finale" (`restartCurrentFinale`,
+`finales.js`) y rejoue directement si `finaleCurrentIsPose` est vrai ;
+"Modifier la position" rouvre le panneau de pose prérempli avec cette même
+position. Conservé tant que la page n'est pas rechargée ; mémorisé aussi
+entre deux sessions via `localStorage` (clé `chesscoach_finale_pose_derniere`,
+repli silencieux si indisponible — même principe que les trois cases
+d'aide ci-dessous).
+
+**Enregistrement** (point 6, `#finale-pose-save-panel`, visible après un
+lancement réussi) : réutilise `finale_add` tel quel (issue #13) — sans
+cette action, rien n'est jamais écrit dans `data/finales.json` pour une
+position posée.
 
 ## Les trois cases d'aide (issue #156)
 
