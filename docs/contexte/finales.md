@@ -1,4 +1,4 @@
-# Mode "Travail de finales" (issue #10, étoffé par les issues #13/#28/#29/#35-37/#52/#156/#157)
+# Mode "Travail de finales" (issue #10, étoffé par les issues #13/#28/#29/#35-37/#52/#156/#157/#162)
 
 ## Fonctionnement actuel
 
@@ -62,11 +62,63 @@ finale, indépendante de qui la contrôle. Recalculées et renvoyées côté
 serveur à chaque nouvelle position (`finale_started`/`finale_stockfish_move`/
 `finale_demo_started`/`finale_demo_move`/`finale_demo_stopped`).
 
-**Démonstration** (issue #28/#29/#35/#36) : Stockfish joue les deux camps,
-un demi-coup à la fois (`finale_demo_start`/`finale_demo_next`/
+**Démonstration** (issue #28/#29/#35/#36/#162) : un demi-coup à la fois
+(`finale_demo_start`/`finale_demo_next`/`finale_demo_prev`/
 `finale_demo_stop`), plateau tenu côté serveur (`_finale_demo_board`, avec
 tout l'historique — nécessaire à la détection de nulle par répétition).
 Jamais de commentaire automatique pendant une démonstration.
+
+**Source des coups de la démonstration** (issue #162, `finale_demos.py`) :
+au démarrage (`on_finale_demo_start`), le serveur cherche dans
+`config.FINALE_DEMOS_DIR` (`data/demos/`, dossier du dépôt — committé et
+public, EXCEPTION explicite à la règle `.gitignore` `data/*` plutôt que
+sous `DATA_DIR` comme le reste des données ; voir `data/demos/README.md`
+pour le format attendu) un fichier `*.pgn` dont la position de départ
+correspond à celle de la finale (`finale_demos.trouver_pgn_demo` —
+comparaison UNIQUEMENT sur la disposition des pièces + le trait,
+compteurs de coups ignorés ; plusieurs fichiers correspondants : le
+premier par ordre alphabétique est retenu, signalé dans le journal).
+Trouvé, la ligne est validée coup par coup avec python-chess DEPUIS la
+position de départ réelle de la démonstration
+(`finale_demos.charger_ligne_demo` — jamais depuis la FEN du fichier) ;
+illisible, vide ou contenant un coup illégal, la ligne entière est
+écartée (journal : fichier + numéro du coup fautif) et la démonstration
+retombe sur Stockfish. Aucun PGN n'est fourni par cette issue — Alain les
+dépose lui-même, finale par finale ; `data/finales.json` n'est jamais
+modifié pour cette association (aucune entrée à y ajouter).
+
+`_finale_demo_source` ("pgn" / "stockfish_pas_de_pgn" /
+"stockfish_pgn_invalide") détermine à la fois le texte fixe affiché côté
+client (ligne d'état du panneau, tant que la démonstration reste active —
+jamais via le coach/le LLM) et la façon dont `finale_demo_next` choisit un
+coup NEUF : lu dans la ligne PGN déjà validée (`_finale_demo_pgn_moves`,
+aucun appel à Stockfish) en mode "pgn", calculé par
+`engine_manager.get_move_finales` sinon — mêmes boutons/événements/
+hachures/arrêt de démonstration dans les deux cas, le camp qui joue en
+premier étant celui du fichier en mode "pgn". En mode "pgn", la fin de la
+ligne arrête la démonstration même sans mat/pat/nulle détecté
+(`_finale_demo_game_over_info`, message générique de fin de ligne) — le
+mat reste signalé normalement si la ligne s'y termine.
+
+**"Coup précédent"** (issue #162) : `_finale_demo_history` (jamais tronqué)
+porte tous les coups déjà joués une fois dans la démonstration en cours,
+`_finale_demo_cursor` le nombre actuellement appliqués à
+`_finale_demo_board` (0 = position de départ). "Coup suivant" REJOUE
+`_finale_demo_history[_finale_demo_cursor]` sans le recalculer tant que le
+curseur n'a pas atteint la fin de l'historique (cas d'un "Coup suivant"
+qui suit un ou plusieurs "Coup précédent") — indispensable en mode
+Stockfish pour montrer exactement la même suite qu'avant le retour en
+arrière. Ce n'est qu'à la frontière de l'historique qu'un coup est
+réellement neuf (lu dans le PGN ou calculé par Stockfish, puis ajouté à
+l'historique). "Coup précédent" (`finale_demo_prev`) ne fait que dépiler
+`_finale_demo_board` (`board.pop()`) et décrémenter le curseur — jamais
+une écriture dans l'historique ; désactivé côté client tant qu'aucun coup
+n'a été joué (`finaleDemoCoupsJoues === 0`), mais PAS par la fin de la
+démonstration (revenir en arrière après coup pour la revoir a un sens,
+contrairement à "Coup suivant"). `finale_demo_stop` remet à zéro tout cet
+état (`_finale_demo_source`/`_finale_demo_pgn_moves`/
+`_finale_demo_history`/`_finale_demo_cursor`) — un retour en arrière n'a
+plus de sens une fois la démonstration arrêtée.
 
 **Reprise de coup** (issue #13) : `finale-afficher-*` mis à part, le bouton
 partagé "Reprendre mon coup" (`reprendreFinaleCoup`, finales.js) reconstruit

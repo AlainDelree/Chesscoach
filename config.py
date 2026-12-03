@@ -108,6 +108,14 @@ USAGE_TOKENS_PATH = DATA_DIR / "usage_tokens.json"
 # du mode "Partie libre"), plus une liste figée dans le code (finales.py).
 FINALES_PATH = DATA_DIR / "finales.json"
 
+# Dossier des PGN de démonstration de finales (issue #162, voir
+# finale_demos.py) — À LA DIFFÉRENCE de tout ce qui précède, PAS sous
+# DATA_DIR : ce dossier fait partie du dépôt (chemin relatif au code, pas au
+# profil utilisateur), committé et public — Alain y dépose un PGN par
+# finale (format documenté dans data/demos/README.md), jamais de données
+# personnelles. Voir .gitignore (exception explicite à la règle "data/").
+FINALE_DEMOS_DIR = Path(__file__).resolve().parent / "data" / "demos"
+
 # Livre d'ouvertures Polyglot réel (issue #9, mode "travail d'ouverture") —
 # déposé manuellement par Alain, gitignoré comme le reste de data/. Sa
 # présence est vérifiée explicitement au démarrage de ce mode plutôt que de

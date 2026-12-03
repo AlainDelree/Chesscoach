@@ -26,6 +26,7 @@ import avis_format
 import coach_ratings
 import config
 import exercise_history
+import finale_demos
 import finales
 import game_facts
 import lichess_puzzles
@@ -3966,12 +3967,88 @@ def on_opening_move(data):
 # jamais pu voir la partie se répéter, seule la règle des 50 coups (portée
 # par le seul compteur halfmove_clock de la FEN) aurait fini par arrêter la
 # démonstration.
+#
+# _finale_demo_source : origine des coups de la démonstration EN COURS
+# (issue #162) — "pgn" si un fichier de data/demos/ a été trouvé et validé
+# pour la position de départ (voir finale_demos.py), sinon
+# "stockfish_pas_de_pgn" (aucun fichier ne correspond) ou
+# "stockfish_pgn_invalide" (un fichier correspondait mais a été écarté :
+# illisible ou ligne illégale). Détermine à la fois le message de source
+# affiché côté client (_finale_demo_source_message) et la façon dont
+# finale_demo_next choisit un coup NEUF (lecture de
+# _finale_demo_pgn_moves vs appel à Stockfish) — jamais les deux en même
+# temps.
+#
+# _finale_demo_pgn_moves : ligne complète déjà validée (chess.Move, depuis
+# la position de départ) quand _finale_demo_source == "pgn" ; None sinon.
+#
+# _finale_demo_history / _finale_demo_cursor : bouton "Coup précédent"
+# (issue #162, point 7) — _finale_demo_history porte TOUS les coups déjà
+# joués une fois dans cette démonstration (PGN ou Stockfish), dans l'ordre,
+# et n'est JAMAIS tronqué par un retour en arrière ; _finale_demo_cursor
+# est le nombre de ces coups actuellement appliqués à _finale_demo_board
+# (0 = position de départ). "Coup suivant" rejoue
+# _finale_demo_history[_finale_demo_cursor] SANS LE RECALCULER tant que
+# _finale_demo_cursor < len(_finale_demo_history) (cas d'un "Coup suivant"
+# qui suit un ou plusieurs "Coup précédent") — indispensable pour la
+# démonstration Stockfish, qui doit montrer exactement la même suite
+# qu'avant le retour en arrière, pas un nouvel appel au moteur qui pourrait
+# choisir un coup différent. Ce n'est qu'à la "frontière"
+# (_finale_demo_cursor == len(_finale_demo_history)) qu'un coup est
+# réellement NEUF : lu dans _finale_demo_pgn_moves (mode PGN) ou calculé
+# par Stockfish (mode repli), puis ajouté à l'historique. "Coup précédent"
+# ne fait que dépiler _finale_demo_board (board.pop()) et décrémenter le
+# curseur — jamais une écriture dans l'historique.
 _finale_camp_alain: str | None = None
 _finale_camp_perdant: bool | None = None
 _finale_nom: str | None = None
 _finale_description: str | None = None
 _finale_demo_active: bool = False
 _finale_demo_board: chess.Board | None = None
+_finale_demo_source: str | None = None
+_finale_demo_pgn_moves: list[chess.Move] | None = None
+_finale_demo_history: list[chess.Move] = []
+_finale_demo_cursor: int = 0
+
+# Messages fixes du programme (issue #162, point 5) — textes figés affichés
+# côté client (ligne d'état du panneau "Travail de finales") pour informer
+# Alain de l'origine des coups de la démonstration en cours, SANS jamais
+# passer par le coach/le LLM. Un seul point d'entrée (_finale_demo_source
+# -> texte) pour éviter toute divergence entre les trois cas.
+_FINALE_DEMO_SOURCE_MESSAGES = {
+    "pgn": "Démonstration d'après un fichier PGN.",
+    "stockfish_pas_de_pgn": (
+        "Démonstration jouée par Stockfish (pas de PGN pour cette position) "
+        "— elle peut ne pas être la technique idéale."
+    ),
+    "stockfish_pgn_invalide": "Fichier PGN invalide, démonstration jouée par Stockfish.",
+}
+
+
+def _finale_demo_source_message() -> str | None:
+    """Texte fixe à afficher pour _finale_demo_source (issue #162, point
+    5), ou None si aucune démonstration n'est en cours."""
+    if _finale_demo_source is None:
+        return None
+    return _FINALE_DEMO_SOURCE_MESSAGES.get(_finale_demo_source)
+
+
+def _finale_demo_game_over_info(board: chess.Board) -> dict | None:
+    """Fin de la démonstration en cours (issue #162, point 6) : une fin de
+    partie réelle (_game_over_info : mat, pat, nulle) prime toujours ; à
+    défaut, en mode PGN, la ligne elle-même peut s'arrêter sans conclusion
+    chess.Board (démonstration d'une technique jusqu'à une position
+    clairement gagnée/simplifiée, pas forcément jusqu'au mat) — détecté ici
+    par _finale_demo_cursor ayant atteint la fin de _finale_demo_pgn_moves,
+    avec un message générique de fin de ligne plutôt qu'un faux verdict de
+    partie nulle."""
+    info = _game_over_info(board)
+    if info is not None:
+        return info
+    if _finale_demo_source == "pgn" and _finale_demo_pgn_moves is not None \
+            and _finale_demo_cursor >= len(_finale_demo_pgn_moves):
+        return {"gagnant": None, "message": "Fin de la ligne de démonstration (PGN)."}
+    return None
 
 
 def _finale_entry_pour_client(e: dict) -> dict:
@@ -4150,8 +4227,17 @@ def on_finale_demo_start(data):
     de data/finales.json. Le client n'envoie ce champ que lorsqu'une partie
     est effectivement en cours ; sinon (aucune partie encore chargée, ou FEN
     invalide) on retombe sur la FEN de départ de la finale, comportement
-    inchangé."""
+    inchangé.
+
+    Issue #162 : cherche un PGN de démonstration pour cette position de
+    départ (finale_demos.trouver_pgn_demo) et, s'il est valide
+    (finale_demos.charger_ligne_demo), joue cette ligne plutôt que
+    Stockfish (_finale_demo_source == "pgn") — sinon repli sur Stockfish
+    comme avant, avec un message explicite sur la raison du repli
+    (_finale_demo_source_message, transmis au client pour affichage, texte
+    fixe du programme, jamais via le coach)."""
     global _finale_camp_alain, _finale_camp_perdant, _finale_nom, _finale_description, _finale_demo_active, _finale_demo_board
+    global _finale_demo_source, _finale_demo_pgn_moves, _finale_demo_history, _finale_demo_cursor
 
     if not engine_manager:
         emit("finale_error", {"error": "stockfish_indisponible"})
@@ -4183,52 +4269,132 @@ def on_finale_demo_start(data):
     # démonstration (voir le commentaire sur _finale_demo_board ci-dessus),
     # pas reconstruit depuis une FEN client à chaque demi-coup.
     _finale_demo_board = board
+    # Issue #162 : historique "Coup précédent"/"Coup suivant" repart de
+    # zéro pour chaque nouvelle démonstration.
+    _finale_demo_history = []
+    _finale_demo_cursor = 0
+
+    pgn_path = finale_demos.trouver_pgn_demo(board)
+    if pgn_path is not None:
+        pgn_moves = finale_demos.charger_ligne_demo(pgn_path, board)
+    else:
+        pgn_moves = None
+    if pgn_moves is not None:
+        _finale_demo_source = "pgn"
+        _finale_demo_pgn_moves = pgn_moves
+    else:
+        _finale_demo_source = "stockfish_pgn_invalide" if pgn_path is not None else "stockfish_pas_de_pgn"
+        _finale_demo_pgn_moves = None
+
     emit("finale_demo_started", {
         "fen": board.fen(),
         "camp_alain": _finale_camp_alain,
         "nom": _finale_nom,
         "description": _finale_description,
         "king_restricted_squares": _finale_restricted_king_squares(board, _finale_camp_perdant),
+        "demo_source_message": _finale_demo_source_message(),
     })
 
 
 @socketio.on("finale_demo_next")
 def on_finale_demo_next(_data):
-    """Bouton "Coup suivant" en démonstration (issue #28) : Stockfish (pleine
-    force) joue exactement un demi-coup pour le camp au trait, quel qu'il
-    soit — pas d'enchaînement automatique, pas de commentaire du coach
-    (aucun coup n'est "celui d'Alain" ici).
+    """Bouton "Coup suivant" en démonstration (issue #28) : joue exactement
+    un demi-coup pour le camp au trait, quel qu'il soit — pas
+    d'enchaînement automatique, pas de commentaire du coach (aucun coup
+    n'est "celui d'Alain" ici).
+
+    Issue #162 : si _finale_demo_cursor < len(_finale_demo_history) (un ou
+    plusieurs "Coup précédent" ont déjà été joués), REJOUE le coup déjà
+    enregistré à cet index au lieu de le recalculer — voir le commentaire
+    de _finale_demo_history plus haut, indispensable pour que la
+    démonstration Stockfish montre la même suite après un retour en
+    arrière. Ce n'est qu'à la frontière de l'historique qu'un coup NEUF est
+    choisi : lu dans _finale_demo_pgn_moves (mode "pgn", aucun appel à
+    Stockfish) ou calculé par Stockfish (mode repli), puis ajouté à
+    l'historique.
 
     Issue #29 : joue sur _finale_demo_board (plateau tenu côté serveur
     depuis finale_demo_start, avec l'historique complet de la
     démonstration), pas sur une FEN reconstruite depuis le client à chaque
     appel — indispensable pour que _game_over_info puisse détecter une
     nulle par répétition, pas seulement la règle des 50 coups. Dès que la
-    partie est terminée (mat, pat ou nulle), on n'interroge plus Stockfish :
-    la démonstration s'arrête et le résultat est renvoyé au client."""
-    if not engine_manager:
-        emit("finale_error", {"error": "stockfish_indisponible"})
-        return
+    partie (ou, en mode "pgn", la ligne elle-même — voir
+    _finale_demo_game_over_info) est terminée, on ne calcule plus de
+    nouveau coup : la démonstration s'arrête et le résultat est renvoyé au
+    client."""
+    global _finale_demo_cursor
+
     if not _finale_demo_active or _finale_demo_board is None:
         emit("finale_error", {"error": "finale_inconnue"})
         return
 
     board = _finale_demo_board
-    game_over_info = _game_over_info(board)
+    move = None
     move_uci = None
-    if game_over_info is None:
-        move = engine_manager.get_move_finales(board, think_time=0.5)
-        if move:
-            board.push(move)
-            move_uci = move.uci()
-            game_over_info = _game_over_info(board)
 
+    if _finale_demo_cursor < len(_finale_demo_history):
+        move = _finale_demo_history[_finale_demo_cursor]
+    else:
+        game_over_info = _finale_demo_game_over_info(board)
+        if game_over_info is None:
+            if _finale_demo_source == "pgn":
+                if _finale_demo_pgn_moves is not None and _finale_demo_cursor < len(_finale_demo_pgn_moves):
+                    move = _finale_demo_pgn_moves[_finale_demo_cursor]
+            else:
+                if not engine_manager:
+                    emit("finale_error", {"error": "stockfish_indisponible"})
+                    return
+                move = engine_manager.get_move_finales(board, think_time=0.5)
+            if move is not None:
+                _finale_demo_history.append(move)
+
+    if move is not None:
+        board.push(move)
+        move_uci = move.uci()
+        _finale_demo_cursor += 1
+
+    game_over_info = _finale_demo_game_over_info(board)
     emit("finale_demo_move", {
         "fen": board.fen(),
         "uci": move_uci,
         "game_over": game_over_info is not None,
         "game_over_info": game_over_info,
-        "coups_joues": len(board.move_stack),
+        "coups_joues": _finale_demo_cursor,
+        "king_restricted_squares": _finale_restricted_king_squares(board, _finale_camp_perdant),
+    })
+
+
+@socketio.on("finale_demo_prev")
+def on_finale_demo_prev(_data):
+    """Bouton "Coup précédent" (issue #162, point 7) : revient d'un
+    demi-coup en arrière dans la démonstration en cours — valable dans les
+    deux modes (PGN et Stockfish), puisque la façon dont un coup a été
+    choisi n'a aucune incidence sur la façon de l'annuler.
+
+    Ne retire RIEN de _finale_demo_history (voir son commentaire plus
+    haut) : seul _finale_demo_board est dépilé (board.pop()) et
+    _finale_demo_cursor décrémenté, pour que "Coup suivant" puisse ensuite
+    rejouer ce même coup sans le recalculer. Refuse silencieusement (erreur
+    dédiée, pas de plantage) si la démonstration n'est pas active ou déjà à
+    sa position de départ."""
+    global _finale_demo_cursor
+
+    if not _finale_demo_active or _finale_demo_board is None:
+        emit("finale_error", {"error": "finale_inconnue"})
+        return
+    if _finale_demo_cursor <= 0:
+        emit("finale_error", {"error": "finale_demo_debut"})
+        return
+
+    board = _finale_demo_board
+    board.pop()
+    _finale_demo_cursor -= 1
+
+    last_move = _finale_demo_history[_finale_demo_cursor - 1] if _finale_demo_cursor > 0 else None
+    emit("finale_demo_prev_done", {
+        "fen": board.fen(),
+        "uci": last_move.uci() if last_move else None,
+        "coups_joues": _finale_demo_cursor,
         "king_restricted_squares": _finale_restricted_king_squares(board, _finale_camp_perdant),
     })
 
@@ -4246,8 +4412,12 @@ def on_finale_demo_stop(_data):
     Si c'est au tour de l'adversaire automatique sur la position atteinte,
     il joue immédiatement (comme le coup d'ouverture de finale_start ou la
     réponse automatique de finale_move) ; sinon la position est simplement
-    renvoyée telle quelle et Alain reprend la main normalement."""
+    renvoyée telle quelle et Alain reprend la main normalement. Issue #162 :
+    remet à zéro l'état propre à la démonstration (_finale_demo_source et
+    consorts) — un retour en arrière ou "Coup suivant" n'a plus de sens une
+    fois la démonstration arrêtée."""
     global _finale_demo_active, _finale_demo_board
+    global _finale_demo_source, _finale_demo_pgn_moves, _finale_demo_history, _finale_demo_cursor
 
     if not engine_manager:
         emit("finale_error", {"error": "stockfish_indisponible"})
@@ -4259,6 +4429,10 @@ def on_finale_demo_stop(_data):
     board = _finale_demo_board
     _finale_demo_active = False
     _finale_demo_board = None
+    _finale_demo_source = None
+    _finale_demo_pgn_moves = None
+    _finale_demo_history = []
+    _finale_demo_cursor = 0
 
     camp_alain_color = chess.WHITE if _finale_camp_alain == "blancs" else chess.BLACK
     game_over_info = _game_over_info(board)

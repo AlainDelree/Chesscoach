@@ -274,6 +274,12 @@ def _patch_config_paths_vers_tmp(config_module, tmp_dir: Path) -> dict:
         "COACH_CALLS_LOG_PATH", "ANALYSE_ERREURS_LOG_PATH", "SIGNALEMENTS_LOG_PATH",
         "MOTEUR_ERREURS_LOG_PATH", "EVAL_BREAKDOWN_STATE_PATH", "USAGE_TOKENS_PATH",
         "FINALES_PATH", "LLM_MODEL_CHOICE_PATH",
+        # Issue #162 : FINALE_DEMOS_DIR n'est QUE lu (jamais créé) par
+        # finale_demos.py — un chemin inexistant dans tmp_dir donne le même
+        # comportement que "dossier absent" (aucun PGN trouvé), isolant les
+        # tests qui ne connaissent pas cette fonctionnalité du VRAI dossier
+        # data/demos/ du dépôt.
+        "FINALE_DEMOS_DIR",
     ]
     anciens = {nom: getattr(config_module, nom) for nom in noms}
     for nom in noms:

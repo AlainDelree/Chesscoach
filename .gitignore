@@ -5,8 +5,14 @@ __pycache__/
 .env
 
 # Données personnelles (PGN importés, mémoire du coach...) — dépôt public,
-# ne jamais committer.
-data/
+# ne jamais committer. Exception (issue #162) : data/demos/ (PGN de
+# démonstration de finales déposés par Alain — lignes d'échecs publiques,
+# aucune valeur sensible) reste suivi par git, donc exclu de cette règle
+# via "data/*" + ré-inclusion explicite plutôt que "data/" seul (qui
+# empêcherait toute ré-inclusion d'un sous-dossier).
+data/*
+!data/demos/
+!data/demos/**
 .env
 
 # Tables de finales Syzygy (issue #32) — fichiers binaires volumineux

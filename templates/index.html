@@ -467,6 +467,7 @@
     .mode-tab-panel.active { display: block; }
     #review-controls button:disabled { opacity: 0.5; cursor: not-allowed; }
     #finale-demo-next-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+    #finale-demo-prev-btn:disabled { opacity: 0.5; cursor: not-allowed; }
     .panel {
       background: var(--cc-surface);
       border: none;
@@ -2142,6 +2143,10 @@
             </div>
             <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap; margin-top:6px;">
               <button type="button" id="finale-demo-toggle-btn" onclick="toggleFinaleDemo()">Voir une démonstration</button>
+              <!-- "Coup précédent" (issue #162) : juste avant "Coup suivant",
+                   même mécanique d'affichage (masqué hors démonstration,
+                   voir updateFinaleDemoPrevButton/finales.js). -->
+              <button type="button" id="finale-demo-prev-btn" onclick="finaleDemoPrev()" style="display:none;">Coup précédent</button>
               <button type="button" id="finale-demo-next-btn" onclick="finaleDemoNext()" style="display:none;">Coup suivant</button>
             </div>
             <!-- Issue #156 : trois cases indépendantes et combinables pour

@@ -54,6 +54,13 @@ let _finaleCommentWait    = null;
 let finaleDemoActive  = false; // démonstration en cours (issue #28) : Stockfish joue les deux camps
 let finaleKingRestrictedSquares = []; // cases algébriques hachurées (issue #28)
 let finaleDemoCoupsJoues = 0; // nombre de demi-coups joués dans la démonstration en cours (issue #29, contexte coach)
+// Message fixe de source de la démonstration (issue #162) — "Démonstration
+// d'après un fichier PGN"/"jouée par Stockfish..."/"fichier PGN invalide...",
+// reçu une seule fois au démarrage (finale_demo_started.demo_source_message,
+// texte figé du programme, jamais via le coach) et simplement ajouté à la
+// ligne d'état (updateFinaleStatus) tant que finaleDemoActive est vrai —
+// inchangé pendant toute la démonstration, y compris après "Coup précédent".
+let finaleDemoSourceMessage = null;
 
 // ── Issue #156 : trois cases "Hachures" / "Indice : coup à jouer" /
 // "Montrer le coup que j'aurais dû jouer" ───────────────────────────────────
@@ -300,6 +307,7 @@ function abandonFinaleGame() {
   finaleHintSan = null;
   finaleHintIndisponible = false;
   updateFinaleDemoNextButton();
+  updateFinaleDemoPrevButton();
   updateFinaleDemoToggleButton();
   const statusEl = document.getElementById("finale-status");
   if (statusEl) statusEl.textContent = "Partie abandonnée — défaite.";
@@ -325,6 +333,17 @@ function updateFinaleDemoNextButton() {
   // dès que la démonstration est terminée (mat, pat ou nulle) — visible
   // immédiatement, pas seulement déduit du texte de statut.
   btn.disabled = finaleGameOver;
+}
+
+// Issue #162, point 7 : bouton "Coup précédent", à côté de "Coup suivant" —
+// désactivé au départ (aucun coup joué, finaleDemoCoupsJoues === 0), jamais
+// désactivé par finaleGameOver contrairement à "Coup suivant" (revenir en
+// arrière APRÈS la fin de la démonstration a un sens, pour la revoir).
+function updateFinaleDemoPrevButton() {
+  const btn = document.getElementById("finale-demo-prev-btn");
+  if (!btn) return;
+  btn.style.display = finaleDemoActive ? "" : "none";
+  btn.disabled = finaleDemoCoupsJoues <= 0;
 }
 
 // Issue #35 : le bouton "Voir une démonstration"/"Coup suivant" reste un
@@ -487,6 +506,7 @@ function loadSelectedFinale(id) {
   // repartir de zéro (finale_started), toute trace précédente est périmée.
   _finaleResetMoveAnalysis();
   updateFinaleDemoNextButton();
+  updateFinaleDemoPrevButton();
   updateFinaleDemoToggleButton();
   setFinaleInverserCampsDisabled(false);
   const statusEl = document.getElementById("finale-status");
@@ -523,8 +543,10 @@ function startFinaleDemo() {
   finaleFenAvantCoup = null;
   finaleDemoActive = true;
   finaleDemoCoupsJoues = 0;
+  finaleDemoSourceMessage = null; // (issue #162) reçu dans finale_demo_started
   _finaleClearHintEtCoupDu();
   updateFinaleDemoNextButton();
+  updateFinaleDemoPrevButton();
   updateFinaleDemoToggleButton();
   if (statusEl) statusEl.textContent = "Chargement de la démonstration...";
   // Issue #36 : si une partie est déjà chargée pour cette finale (finaleGame
@@ -560,8 +582,10 @@ function stopFinaleDemo() {
   finaleWaiting = true;
   finaleDemoActive = false;
   finaleFenAvantCoup = null;
+  finaleDemoSourceMessage = null; // (issue #162) périmé dès l'arrêt de la démonstration
   _finaleClearHintEtCoupDu();
   updateFinaleDemoNextButton();
+  updateFinaleDemoPrevButton();
   updateFinaleDemoToggleButton();
   updateFinaleStatus();
   socket.emit("finale_demo_stop", {});
@@ -575,6 +599,18 @@ function finaleDemoNext() {
   // serveur (_finale_demo_board, avec l'historique complet) — plus besoin
   // d'envoyer une FEN reconstruite côté client à chaque demi-coup.
   socket.emit("finale_demo_next", {});
+}
+
+// Issue #162, point 7 : bouton "Coup précédent" — revient d'un demi-coup en
+// arrière (finale_demo_prev, app.py), en toute symétrie avec finaleDemoNext
+// ci-dessus (même garde-fous), sauf qu'il reste utilisable après la fin de
+// la démonstration (finaleGameOver) : voir updateFinaleDemoPrevButton.
+function finaleDemoPrev() {
+  if (!finaleActive || !finaleDemoActive || !finaleGame || finaleWaiting) return;
+  if (finaleDemoCoupsJoues <= 0) return;
+  finaleWaiting = true;
+  updateFinaleStatus();
+  socket.emit("finale_demo_prev", {});
 }
 
 function renderFinaleBoard(lastFrom, lastTo) {
@@ -632,6 +668,11 @@ function updateFinaleStatus() {
   if (finaleCoupDuEnabled() && finaleMissedBestUci && finaleMissedBestSan) {
     const libelle = FINALE_VERDICT_LIBELLES[finaleMissedBestVerdict] || "Erreur";
     text += ` — ${libelle} : le meilleur coup était ${finaleMissedBestSan}`;
+  }
+  // Issue #162, point 5 : message fixe de source de la démonstration,
+  // visible pendant toute sa durée (pas seulement au démarrage).
+  if (finaleDemoActive && finaleDemoSourceMessage) {
+    text += ` — ${finaleDemoSourceMessage}`;
   }
   statusEl.textContent = text;
 }
@@ -729,6 +770,7 @@ if (typeof socket !== "undefined") {
     // n'a de sens ici.
     _finaleResetMoveAnalysis();
     updateFinaleDemoNextButton();
+    updateFinaleDemoPrevButton();
     updateFinaleDemoToggleButton();
     setActiveMode("finale");
 
@@ -781,10 +823,15 @@ if (typeof socket !== "undefined") {
     finaleAbandonne = false;
     finaleDemoActive = true;
     finaleDemoCoupsJoues = 0;
+    // Issue #162 : message fixe de source ("d'après un fichier PGN"/"jouée
+    // par Stockfish..."/"fichier PGN invalide..."), affiché par
+    // updateFinaleStatus tant que la démonstration reste active.
+    finaleDemoSourceMessage = data.demo_source_message || null;
     finaleCampAlain = data.camp_alain === "noirs" ? "noirs" : "blancs";
     finaleKingRestrictedSquares = data.king_restricted_squares || [];
     _finaleClearHintEtCoupDu();
     updateFinaleDemoNextButton();
+    updateFinaleDemoPrevButton();
     updateFinaleDemoToggleButton();
     setActiveMode("finale");
 
@@ -925,13 +972,50 @@ if (typeof socket !== "undefined") {
       // pas relancée (bouton grisé par updateFinaleDemoNextButton).
       finaleGameOver = true;
       updateFinaleDemoNextButton();
+      updateFinaleDemoPrevButton();
       const statusEl = document.getElementById("finale-status");
-      if (statusEl) statusEl.textContent = (data.game_over_info && data.game_over_info.message) || "Partie terminée.";
+      if (statusEl) {
+        let texte = (data.game_over_info && data.game_over_info.message) || "Partie terminée.";
+        // Issue #162 : message de source toujours visible "pendant toute la
+        // démonstration" (point 5), y compris sur ce message de fin.
+        if (finaleDemoActive && finaleDemoSourceMessage) texte += ` — ${finaleDemoSourceMessage}`;
+        statusEl.textContent = texte;
+      }
       showGameOverBanner(data.game_over_info);
       if (typeof updateSharedControlBar === "function") updateSharedControlBar();
       return;
     }
     updateFinaleStatus();
+  });
+
+  // Issue #162, point 7 : réponse à "Coup précédent" — contrairement à
+  // finale_demo_move ci-dessus (un coup en PLUS, appliqué par
+  // finaleGame.move()), on reconstruit ici finaleGame depuis la FEN reçue
+  // (solution la plus simple : chess.js n'a pas d'équivalent fiable d'un
+  // "pop" côté client qui resterait synchronisé avec l'historique serveur).
+  socket.on("finale_demo_prev_done", (data) => {
+    finaleWaiting = false;
+    if (!finaleActive || !finaleDemoActive || !finaleGame || !data) return;
+
+    finaleGame = new Chess(data.fen);
+    // La position atteinte après un retour en arrière n'est plus la position
+    // finale précédemment affichée (mat/pat/nulle) — jamais d'affichage
+    // périmé du bandeau de fin de partie une fois qu'on en est revenu.
+    finaleGameOver = false;
+    hideGameOverBanner();
+    if (typeof data.coups_joues === "number") finaleDemoCoupsJoues = data.coups_joues;
+    finaleKingRestrictedSquares = data.king_restricted_squares || [];
+
+    let lastFrom = null, lastTo = null;
+    if (data.uci) {
+      lastFrom = data.uci.slice(0, 2);
+      lastTo   = data.uci.slice(2, 4);
+    }
+    renderFinaleBoard(lastFrom, lastTo);
+    updateFinaleDemoNextButton();
+    updateFinaleDemoPrevButton();
+    updateFinaleStatus();
+    if (typeof updateSharedControlBar === "function") updateSharedControlBar();
   });
 
   socket.on("finale_demo_stopped", (data) => {
@@ -946,6 +1030,7 @@ if (typeof socket !== "undefined") {
     finaleDemoActive = false;
     _finaleClearHintEtCoupDu();
     updateFinaleDemoNextButton();
+    updateFinaleDemoPrevButton();
     updateFinaleDemoToggleButton();
 
     finaleKingRestrictedSquares = data.king_restricted_squares || [];
