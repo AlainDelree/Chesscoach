@@ -120,6 +120,11 @@ def _load_erreurs_detectees(path) -> list:
 
 erreurs_detectees = _load_erreurs_detectees(config.ERREURS_DETECTEES_PATH)
 
+# Positions de mats fournies (issue #157) : fusionnées dans data/finales.json
+# au démarrage si leur id n'y figure pas déjà — jamais de modification ni de
+# suppression d'une entrée existante (voir finales.fusionner_mats_fournis).
+finales.fusionner_mats_fournis()
+
 # Source d'exercices « Problèmes Lichess » (issue #78) : pool préparé
 # hors-ligne par preparer_puzzles_lichess.py — [] si le fichier est absent
 # (script pas encore lancé par Alain), auquel cas la source se désactive
@@ -3918,42 +3923,53 @@ _finale_demo_active: bool = False
 _finale_demo_board: chess.Board | None = None
 
 
+def _finale_entry_pour_client(e: dict) -> dict:
+    return {
+        "id": e["id"],
+        "nom": e["nom"],
+        "description": e["description"],
+        "camp_alain": e["camp_alain"],
+        "categorie": e["categorie"],
+    }
+
+
 @socketio.on("finale_list")
 def on_finale_list(_data):
-    """Retourne la bibliothèque de positions-types de finales (finales.py),
-    pour peupler le menu déroulant du panneau "Travail de finales"."""
+    """Retourne la bibliothèque de positions-types de finales ET de mats
+    (finales.py, catégories distinguées par le champ "categorie" — issue
+    #157), pour peupler les deux menus déroulants du panneau "Travail de
+    finales" (le client filtre lui-même par catégorie, un seul aller-retour)."""
     entries = finales.get_finales()
     emit("finale_list_response", {
-        "finales": [
-            {
-                "id": e["id"],
-                "nom": e["nom"],
-                "description": e["description"],
-                "camp_alain": e["camp_alain"],
-            }
-            for e in entries
-        ],
+        "finales": [_finale_entry_pour_client(e) for e in entries],
     })
 
 
 @socketio.on("finale_add")
 def on_finale_add(data):
-    """Bouton "Enregistrer comme finale" du mode "Partie libre" (issue #13) :
-    ajoute la position courante (FEN, camp au trait comme camp_alain,
-    transmis par le client) à data/finales.json avec le nom/la description
-    saisis par Alain, et renvoie la bibliothèque à jour (même forme que
-    finale_list_response) pour que le sélecteur du mode "Travail de finales"
-    la propose immédiatement, sans redémarrage."""
+    """Bouton "Enregistrer comme finale" du mode "Partie libre" (issue #13) et
+    éditeur de position : ajoute la position courante (FEN, camp au trait
+    comme camp_alain, transmis par le client) à data/finales.json avec le
+    nom/la description saisis par Alain, et renvoie la bibliothèque à jour
+    (même forme que finale_list_response) pour que les sélecteurs du mode
+    "Travail de finales" la proposent immédiatement, sans redémarrage.
+    `categorie` (issue #157) : "finale" par défaut si absent (appelants
+    d'avant cette issue), refusée avec une erreur claire si fournie mais
+    inconnue."""
     fen         = ((data or {}).get("fen") or "").strip()
     camp_alain  = ((data or {}).get("camp_alain") or "").strip()
     nom         = ((data or {}).get("nom") or "").strip()
     description = ((data or {}).get("description") or "").strip()
+    categorie   = ((data or {}).get("categorie") or "finale").strip()
 
     if not nom or camp_alain not in ("blancs", "noirs"):
         emit("finale_add_response", {"error": "champs_invalides"})
         return
+    if categorie not in finales.CATEGORIES:
+        emit("finale_add_response", {"error": "categorie_invalide"})
+        return
 
-    entry = finales.add_finale(fen, camp_alain, nom, description)
+    entry = finales.add_finale(fen, camp_alain, nom, description, categorie=categorie)
     if not entry:
         emit("finale_add_response", {"error": "fen_invalide"})
         return
@@ -3962,15 +3978,7 @@ def on_finale_add(data):
     emit("finale_add_response", {
         "id": entry["id"],
         "nom": entry["nom"],
-        "finales": [
-            {
-                "id": e["id"],
-                "nom": e["nom"],
-                "description": e["description"],
-                "camp_alain": e["camp_alain"],
-            }
-            for e in entries
-        ],
+        "finales": [_finale_entry_pour_client(e) for e in entries],
     })
 
 

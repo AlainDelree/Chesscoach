@@ -1,14 +1,53 @@
-# Mode "Travail de finales" (issue #10, étoffé par les issues #13/#28/#29/#35-37/#52/#156)
+# Mode "Travail de finales" (issue #10, étoffé par les issues #13/#28/#29/#35-37/#52/#156/#157)
 
 ## Fonctionnement actuel
 
 **Bibliothèque** (`finales.py`, persistée dans `data/finales.json`) : liste
-de positions-types (`id`, `nom`, `fen`, `camp_alain`, `description`), amorcée
-au premier démarrage avec une position de référence roi+pion contre roi.
-Alimentée aussi par le bouton "Enregistrer comme finale" du mode "Partie
-libre" (`finale_add`). Le menu déroulant du panneau déclenche directement la
-partie au choix (`onFinaleSelectChange` → `finale_start`), pas de bouton
-"Démarrer" séparé.
+de positions-types (`id`, `nom`, `fen`, `camp_alain`, `description`,
+`categorie`), amorcée au premier démarrage avec une position de référence
+roi+pion contre roi. Alimentée aussi par le bouton "Enregistrer comme
+finale" du mode "Partie libre" et par l'éditeur de position (`finale_add`).
+Les deux menus déroulants du panneau déclenchent directement la partie au
+choix (`onFinaleSelectChange`/`onMatSelectChange` → `finale_start`), pas de
+bouton "Démarrer" séparé.
+
+**Catégories** (issue #157) : `categorie` vaut `"finale"` ou `"mat"`
+(`finales.CATEGORIES`). Une entrée sans ce champ (toutes celles d'avant
+cette issue) ou avec une valeur inconnue est lue comme `"finale"`
+(`finales._categorie_effective`), SANS jamais réécrire le fichier pour
+autant — `get_finales(categorie=...)` ne fait que filtrer en mémoire une
+copie normalisée. `add_finale(..., categorie="finale")` lève `ValueError`
+si la catégorie fournie n'est pas reconnue (appelants d'avant l'issue #157
+inchangés, puisque `"finale"` reste la valeur par défaut). Côté interface,
+deux `<select>` indépendants ("Finales" `#finale-select`, "Mats"
+`#mat-select`), peuplés depuis la même bibliothèque (`finaleList`) filtrée
+par catégorie côté client (`populateFinaleSelect`, `finales.js`) — un seul
+aller-retour `finale_list`. Choisir dans l'un remet l'autre sur son choix
+vide ; `finaleActiveSelectId` retient lequel des deux a servi en dernier
+(relu par "Recommencer cette finale"/la démonstration, qui n'ont pas
+d'autre moyen de savoir quelle liste est "active"). Catégorie vide : le
+menu correspondant se désactive avec un message dédié plutôt que de
+proposer un choix vide silencieux. Camps inversés/démonstration/les trois
+cases d'aide/Reprendre mon coup sont indifférents à la catégorie — mêmes
+événements, même mécanisme, quelle que soit la liste d'origine.
+
+**Positions de mats fournies** (issue #157) : `finales._MATS_FOURNIS`
+(catégorie `"mat"`) — mat d'Anastasie, de Légal, de Philidor (étouffé), de
+Boden, de Greco, de l'Opéra, de Morphy, et le mat du berger en deux
+entrées (attaque : mat en 1 après l'erreur typique des Noirs ; défense :
+position après 1.e4 e5 2.Fc4 Cc6 3.Dh5, Noirs au trait, sans mat forcé —
+seule exception à la règle ci-dessous). Mat du couloir et de l'escalier
+exclus (demande d'Alain). Chaque position de départ est celle juste avant
+la combinaison décisive (adversaire à pleine force, mat forcé quelle que
+soit sa défense, vérifié via Stockfish + tables Syzygy pour les positions
+de 5 pièces ou moins à la construction — voir
+`test_issue157_mats_fournis.py`, qui relance cette vérification). Fusion
+dans `data/finales.json` au démarrage (`finales.fusionner_mats_fournis()`,
+appelée par `app.py`) : idempotente (n'ajoute que les id absents), ne
+modifie/supprime JAMAIS une entrée existante (y compris une entrée de même
+nom ajoutée par Alain — le matching se fait par id, jamais par nom), et
+sauvegarde `data/finales.json` (copie datée) juste avant la première
+écriture effective.
 
 **Camps** : `camp_alain` dans `data/finales.json` fixe le camp joué par
 Alain pour cette position-type ; la case "Camps inversés" (lue uniquement

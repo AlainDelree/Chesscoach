@@ -38,7 +38,12 @@ let finaleSelected   = null;  // case algébrique sélectionnée ou null
 let finaleWaiting    = false; // coup en cours de traitement côté serveur
 let finaleGameOver   = false; // fin de partie détectée côté serveur (issue #11) ou abandon (issue #52)
 let finaleAbandonne  = false; // fin de partie spécifiquement par "Abandonner" (issue #52, cf. coachBuildContext)
-let finaleList       = [];    // bibliothèque reçue du serveur (finale_list_response)
+let finaleList       = [];    // bibliothèque reçue du serveur (finale_list_response), toutes catégories
+// Dernier menu utilisé pour choisir une position (issue #157, deux listes
+// "Finales"/"Mats") : "finale-select" ou "mat-select" — relu par
+// restartCurrentFinale()/startFinaleDemo(), qui n'ont pas d'autre moyen de
+// savoir quelle liste est "la" liste active une fois les deux peuplées.
+let finaleActiveSelectId = "finale-select";
 let finaleFenAvantCoup = null; // FEN juste avant le dernier coup d'Alain (issue #13, "Reprendre mon coup")
 // Commentaire automatique du coup qui vient d'être joué (issue #105) — voir
 // le commentaire équivalent dans opening.js (_openingCommentPending).
@@ -355,11 +360,24 @@ function askFinaleCoach() {
   askCoachOnDemand(finaleGame.fen(), descEl ? descEl.textContent : "", finaleCampAlain);
 }
 
-function populateFinaleSelect() {
-  const selectEl = document.getElementById("finale-select");
+// Issue #157 : deux listes déroulantes, une par catégorie ("finale"/"mat"),
+// peuplées depuis la même bibliothèque (finaleList) — une entrée sans champ
+// "categorie" lu par le serveur est déjà normalisée "finale" par
+// finales.get_finales() avant d'arriver ici. Catégorie vide : le menu
+// correspondant affiche un message clair à la place du choix habituel, et
+// se désactive plutôt que de proposer une liste vide.
+function _finalePopulateOneSelect(selectId, categorie, placeholderVide, messageVide) {
+  const selectEl = document.getElementById(selectId);
   if (!selectEl) return;
-  selectEl.innerHTML = '<option value="">— Choisir une finale —</option>';
-  finaleList.forEach((f) => {
+  const entries = finaleList.filter((f) => (f.categorie || "finale") === categorie);
+  if (entries.length === 0) {
+    selectEl.innerHTML = `<option value="">${messageVide}</option>`;
+    selectEl.disabled = true;
+    return;
+  }
+  selectEl.disabled = false;
+  selectEl.innerHTML = `<option value="">${placeholderVide}</option>`;
+  entries.forEach((f) => {
     const opt = document.createElement("option");
     opt.value = f.id;
     opt.textContent = f.nom;
@@ -367,20 +385,40 @@ function populateFinaleSelect() {
   });
 }
 
+function populateFinaleSelect() {
+  _finalePopulateOneSelect("finale-select", "finale", "— Choisir une finale —", "Aucune finale disponible.");
+  _finalePopulateOneSelect("mat-select", "mat", "— Choisir un mat —", "Aucun mat disponible.");
+}
+
 function onFinaleSelectChange() {
   const selectEl = document.getElementById("finale-select");
   if (!selectEl) return;
+  finaleActiveSelectId = "finale-select";
+  // Choisir dans l'une remet l'autre sur son choix vide (issue #157).
+  const matEl = document.getElementById("mat-select");
+  if (matEl) matEl.value = "";
   loadSelectedFinale(selectEl.value);
 }
 
-// Issue #37 : bouton "Recommencer cette finale" — un <select> HTML ne
-// déclenche pas d'événement "change" quand l'option resélectionnée est déjà
-// celle active (comportement standard du navigateur), donc resélectionner la
-// même finale dans #finale-select n'exécute jamais onFinaleSelectChange().
-// Ce bouton appelle directement loadSelectedFinale() pour l'id actuellement
-// affiché dans le menu, en cours de partie comme après une fin de partie.
+function onMatSelectChange() {
+  const selectEl = document.getElementById("mat-select");
+  if (!selectEl) return;
+  finaleActiveSelectId = "mat-select";
+  const finaleEl = document.getElementById("finale-select");
+  if (finaleEl) finaleEl.value = "";
+  loadSelectedFinale(selectEl.value);
+}
+
+// Issue #37 (étendu #157 aux deux listes) : bouton "Recommencer cette
+// finale" — un <select> HTML ne déclenche pas d'événement "change" quand
+// l'option resélectionnée est déjà celle active (comportement standard du
+// navigateur), donc resélectionner la même entrée n'exécute jamais
+// onFinaleSelectChange()/onMatSelectChange(). Ce bouton appelle directement
+// loadSelectedFinale() pour l'id actuellement affiché dans le menu ACTIF
+// (finaleActiveSelectId — "Finales" ou "Mats", peu importe lequel a servi en
+// dernier), en cours de partie comme après une fin de partie.
 function restartCurrentFinale() {
-  const selectEl = document.getElementById("finale-select");
+  const selectEl = document.getElementById(finaleActiveSelectId);
   if (!selectEl) return;
   loadSelectedFinale(selectEl.value);
 }
@@ -418,11 +456,13 @@ function loadSelectedFinale(id) {
 }
 
 function startFinaleDemo() {
-  const selectEl = document.getElementById("finale-select");
+  // Issue #157 : relit le menu ACTIF ("Finales" ou "Mats"), pas toujours
+  // #finale-select — voir le commentaire de restartCurrentFinale.
+  const selectEl = document.getElementById(finaleActiveSelectId);
   const statusEl = document.getElementById("finale-status");
   const id = selectEl ? selectEl.value : "";
   if (!id) {
-    if (statusEl) statusEl.textContent = "Choisissez d'abord une finale dans la liste.";
+    if (statusEl) statusEl.textContent = "Choisissez d'abord une finale ou un mat dans la liste.";
     return;
   }
   const entry = finaleList.find((f) => f.id === id);

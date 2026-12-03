@@ -330,14 +330,16 @@ function saveEditorPositionAsFinale() {
   }
   const nomEl  = document.getElementById("editor-finale-nom");
   const descEl = document.getElementById("editor-finale-description");
+  const categorieEl = document.getElementById("editor-finale-categorie");
   const nom = nomEl ? nomEl.value.trim() : "";
   const description = descEl ? descEl.value.trim() : "";
+  const categorie = categorieEl ? categorieEl.value : "finale";
   if (!nom) {
     if (statusEl) statusEl.textContent = "Indiquez un nom pour cette finale avant d'enregistrer.";
     return;
   }
   pendingFinaleAddSource = "editor";
-  socket.emit("finale_add", { fen: editorBuildFen(), camp_alain: editorCampAlain, nom, description });
+  socket.emit("finale_add", { fen: editorBuildFen(), camp_alain: editorCampAlain, nom, description, categorie });
 }
 
 if (typeof socket !== "undefined") {
@@ -362,7 +364,11 @@ if (typeof socket !== "undefined") {
     pendingFinaleAddSource = null;
     const statusEl = document.getElementById("editor-status");
     if (!data || data.error) {
-      if (statusEl) statusEl.textContent = "Impossible d'enregistrer cette finale (nom ou position invalide).";
+      if (statusEl) {
+        statusEl.textContent = (data && data.error === "categorie_invalide")
+          ? "Catégorie invalide (finale ou mat attendu)."
+          : "Impossible d'enregistrer cette finale (nom ou position invalide).";
+      }
       return;
     }
     if (statusEl) statusEl.textContent = `Finale "${data.nom}" enregistrée — disponible dans le mode "Travail de finales".`;

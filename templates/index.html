@@ -2014,6 +2014,12 @@
             </div>
             <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap; margin-top:6px;">
               <input id="free-finale-nom" type="text" placeholder="Nom de la finale" style="flex:1; min-width:140px;">
+              <!-- Catégorie (issue #157) : "finale" par défaut, comme avant
+                   cette issue — enregistrer-sous reste valide sans y toucher. -->
+              <select id="free-finale-categorie" class="cc-select" style="flex:0 0 auto; width:auto;">
+                <option value="finale" selected>Finale</option>
+                <option value="mat">Mat</option>
+              </select>
             </div>
             <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap; margin-top:6px;">
               <input id="free-finale-description" type="text" placeholder="Description / thème technique" style="flex:1; min-width:140px;">
@@ -2100,10 +2106,27 @@
                n'avait pas pensé à l'ouvrir — seul moyen d'y choisir une
                finale, donc de démarrer (rapport de clôture : "l'écran ne
                réagit à quasi rien"). -->
-          <div id="finale-picker-row" class="mode-start-buttons" style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
-            <select id="finale-select" class="cc-select" style="flex:1 1 100%; min-width:0;" onchange="onFinaleSelectChange()">
-              <option value="">— Choisir une finale —</option>
-            </select>
+          <!-- Deux listes déroulantes (issue #157) : "Finales" et "Mats",
+               chacune peuplée depuis finaleList filtrée par catégorie
+               (populateFinaleSelect, finales.js) — choisir dans l'une remet
+               l'autre sur son choix vide (onFinaleSelectChange/
+               onMatSelectChange). Catégorie vide : le menu correspondant se
+               désactive avec un message à la place du placeholder habituel
+               (_finalePopulateOneSelect), plutôt qu'une liste vide
+               silencieuse. -->
+          <div id="finale-picker-row" class="mode-start-buttons" style="display:flex; flex-direction:column; gap:4px;">
+            <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
+              <label for="finale-select" style="font-size:0.78rem; color:var(--cc-text-muted); flex:0 0 100%;">Finales</label>
+              <select id="finale-select" class="cc-select" style="flex:1 1 100%; min-width:0;" onchange="onFinaleSelectChange()">
+                <option value="">— Choisir une finale —</option>
+              </select>
+            </div>
+            <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
+              <label for="mat-select" style="font-size:0.78rem; color:var(--cc-text-muted); flex:0 0 100%;">Mats</label>
+              <select id="mat-select" class="cc-select" style="flex:1 1 100%; min-width:0;" onchange="onMatSelectChange()">
+                <option value="">— Choisir un mat —</option>
+              </select>
+            </div>
             <label style="font-size:0.78rem;">
               <input type="checkbox" id="finale-inverser-camps">
               Camps inversés (je joue la défense)
@@ -2288,6 +2311,12 @@
           <div id="editor-validation-status" style="font-size:0.82rem; margin-top:6px;"></div>
           <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap; margin-top:6px;">
             <input id="editor-finale-nom" type="text" placeholder="Nom de la finale" style="flex:1; min-width:140px;">
+            <!-- Catégorie (issue #157) : "finale" par défaut, comme avant
+                 cette issue — enregistrer-sous reste valide sans y toucher. -->
+            <select id="editor-finale-categorie" class="cc-select" style="flex:0 0 auto; width:auto;">
+              <option value="finale" selected>Finale</option>
+              <option value="mat">Mat</option>
+            </select>
           </div>
           <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap; margin-top:6px;">
             <input id="editor-finale-description" type="text" placeholder="Description / thème technique" style="flex:1; min-width:140px;">
