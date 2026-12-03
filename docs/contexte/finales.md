@@ -1,0 +1,87 @@
+# Mode "Travail de finales" (issue #10, étoffé par les issues #13/#28/#29/#35-37/#52/#156)
+
+## Fonctionnement actuel
+
+**Bibliothèque** (`finales.py`, persistée dans `data/finales.json`) : liste
+de positions-types (`id`, `nom`, `fen`, `camp_alain`, `description`), amorcée
+au premier démarrage avec une position de référence roi+pion contre roi.
+Alimentée aussi par le bouton "Enregistrer comme finale" du mode "Partie
+libre" (`finale_add`). Le menu déroulant du panneau déclenche directement la
+partie au choix (`onFinaleSelectChange` → `finale_start`), pas de bouton
+"Démarrer" séparé.
+
+**Camps** : `camp_alain` dans `data/finales.json` fixe le camp joué par
+Alain pour cette position-type ; la case "Camps inversés" (lue uniquement
+au moment de charger la finale, pas en cours de partie) permet
+ponctuellement de jouer le camp normalement tenu par Stockfish. L'adversaire
+automatique joue toujours à pleine force (`engine_manager.get_move_finales`,
+distinct du moteur affaibli des modes pédagogique/ouverture).
+
+**Hachures** (issue #28) : cases adjacentes au roi du camp qui n'a que son
+roi (`_finale_restricted_king_squares`, app.py) — propriété fixe de la
+finale, indépendante de qui la contrôle. Recalculées et renvoyées côté
+serveur à chaque nouvelle position (`finale_started`/`finale_stockfish_move`/
+`finale_demo_started`/`finale_demo_move`/`finale_demo_stopped`).
+
+**Démonstration** (issue #28/#29/#35/#36) : Stockfish joue les deux camps,
+un demi-coup à la fois (`finale_demo_start`/`finale_demo_next`/
+`finale_demo_stop`), plateau tenu côté serveur (`_finale_demo_board`, avec
+tout l'historique — nécessaire à la détection de nulle par répétition).
+Jamais de commentaire automatique pendant une démonstration.
+
+**Reprise de coup** (issue #13) : `finale-afficher-*` mis à part, le bouton
+partagé "Reprendre mon coup" (`reprendreFinaleCoup`, finales.js) reconstruit
+`finaleGame` depuis `finaleFenAvantCoup` (FEN juste avant le dernier coup
+d'Alain), sans aller-retour serveur.
+
+**Éditeur de position** : hors périmètre de cette fiche (voir `editor.js`/
+`saveEditorPositionAsFinale` — peut alimenter la même bibliothèque via
+`finale_add`, mais ne fait pas partie du jeu normal du mode finales).
+
+## Les trois cases d'aide (issue #156)
+
+Panneau `#finale-extra-controls` (templates/index.html), mémorisées entre
+sessions via `localStorage` (repli silencieux si indisponible) et restaurées
+au chargement — indépendantes et combinables :
+
+- **Hachures** (`#finale-afficher-hachures`, cochée par défaut) : masque/
+  affiche purement côté client les cases déjà reçues du serveur (classe CSS
+  `finale-hachures-off` sur `#board`, voir `static/board.css`) — aucun appel
+  serveur, aucun changement du calcul des hachures lui-même.
+- **Indice : coup à jouer** (`#finale-afficher-indice`) : quand cochée et
+  que c'est le tour d'Alain (hors démonstration, partie non terminée), le
+  client demande au serveur (`finale_hint`, app.py `on_finale_hint`) le
+  meilleur coup de la position COURANTE via `EngineManager.evaluate` —
+  **jamais d'appel à `llm_coach`**. Affiché en bleu (`finale-hint-from`/
+  `finale-hint-to`) + en notation algébrique sur la ligne d'état. La demande
+  porte la FEN interrogée (`finaleHintRequestedFen`) : une réponse dont la
+  FEN ne correspond plus à la position courante est ignorée (évite d'afficher
+  un indice périmé si Alain a rejoué pendant l'aller-retour réseau).
+- **Montrer le coup que j'aurais dû jouer** (`#finale-afficher-coup-du`) :
+  après un coup d'Alain classé imprécision/erreur/gaffe (méthode officielle
+  Lichess, voir fiche `classification_coups`), affiche en rouge
+  (`finale-missed-best-from`/`finale-missed-best-to`) le meilleur coup de la
+  position D'AVANT ce coup + sa notation sur la ligne d'état. Ces données
+  (`meilleur_coup_avant_uci`/`meilleur_coup_avant_san`/
+  `verdict_qualite_officiel`/`analyse_indisponible`) sont désormais transmises
+  par **chaque** `finale_stockfish_move` (app.py `on_finale_move`), réutilisant
+  l'évaluation déjà calculée pour le commentaire du coach (`eval_result`,
+  `_evaluate_move_for_coach` — un seul appel Stockfish, pas de calcul
+  dupliqué) : donc disponibles même si "Commenter chaque coup" est décoché
+  et même si la partie se termine sur ce coup (cas où le commentaire normal
+  est sauté, voir le filtre `if game_over_info is not None or not commenter`).
+
+**Invalidation** : les deux aides (indice/coup manqué) sont remises à zéro à
+chaque nouvelle position connue — coup d'Alain, réponse de l'adversaire,
+"Reprendre mon coup", "Recommencer"/nouvelle finale, démarrage/arrêt de
+démonstration (`_finaleClearHintEtCoupDu`, finales.js) — jamais affichées
+pour une position périmée.
+
+**Limite connue de l'indication rouge** : elle reste affichée (cases +
+ligne d'état) jusqu'au prochain coup d'Alain, PAS jusqu'à la prochaine
+réponse de l'adversaire — le plateau a donc déjà changé (la réponse
+automatique a été jouée) quand elle est visible ; c'est un repère sur des
+cases, pas une position reconstruite. Cocher la case après coup l'affiche
+immédiatement pour la dernière gaffe connue (donnée conservée côté client
+indépendamment de l'état de la case au moment du coup), mais uniquement pour
+CE dernier coup — aucun historique des gaffes précédentes n'est conservé.

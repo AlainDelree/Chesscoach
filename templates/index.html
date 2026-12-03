@@ -2121,6 +2121,15 @@
               <button type="button" id="finale-demo-toggle-btn" onclick="toggleFinaleDemo()">Voir une démonstration</button>
               <button type="button" id="finale-demo-next-btn" onclick="finaleDemoNext()" style="display:none;">Coup suivant</button>
             </div>
+            <!-- Issue #156 : trois cases indépendantes et combinables pour
+                 régler l'aide reçue, de la moins aidée (tout décoché, sauf
+                 hachures par défaut) à la plus aidée. Mémorisées entre
+                 sessions (localStorage, finales.js). -->
+            <div id="finale-aide-controls" style="display:flex; flex-direction:column; gap:2px; margin-top:6px; font-size:0.78rem;">
+              <label><input type="checkbox" id="finale-afficher-hachures" checked onchange="onFinaleHachuresChange()"> Hachures</label>
+              <label><input type="checkbox" id="finale-afficher-indice" onchange="onFinaleIndiceChange()"> Indice : coup à jouer</label>
+              <label><input type="checkbox" id="finale-afficher-coup-du" onchange="onFinaleCoupDuChange()"> Montrer le coup que j'aurais dû jouer</label>
+            </div>
             <div id="finale-description" style="font-size:0.78rem; color:var(--cc-text-muted); margin-top:4px;"></div>
             <div id="finale-status" style="font-size:0.82rem; color:var(--cc-text-muted); margin-top:4px;"></div>
           </div>

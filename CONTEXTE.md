@@ -53,13 +53,14 @@ couleur) ; un nom de champ n'a qu'un sens — sinon le dire.
 - `modele_llm` — avant de toucher au choix Haiku/Sonnet ou son repli.
 - `jetons_mistral_cout` — avant de toucher au coût/jetons Mistral.
 - `temperature_llm` — avant de toucher à la température des appels IA.
-- `exercices_lichess` — avant de toucher aux « Problèmes Lichess ».
+- `exercices_lichess` — avant de toucher aux Problèmes Lichess.
 - `suivi_version` — avant de toucher à l'étiquette de version/série.
-- `compteur_tokens` — avant de toucher au compteur de tokens affiché.
+- `compteur_tokens` — avant de toucher au compteur de tokens.
 - `syzygy_tailscale` — avant de toucher l'accès distant ou Syzygy.
 - `mode_serie` — avant de toucher l'interrupteur mode série.
 - `contexte_coach_exercice` — avant de toucher au contexte coach Exercice.
-- `page_club` — avant de toucher la page club ou `app_club.py`.
-- `lignes_calculees` — avant de toucher la longueur des lignes calculées
-  (PV) ou le calcul de ce qui est « en prise ».
+- `page_club` — avant de toucher la page club.
+- `lignes_calculees` — avant de toucher la longueur des PV ou le calcul
+  de « en prise ».
 - `tests` — avant d'ajouter un test ou de toucher le lanceur.
+- `finales` — avant de toucher le mode « Travail de finales ».

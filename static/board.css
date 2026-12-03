@@ -267,6 +267,25 @@
   pointer-events: none;
   z-index: 5;
 }
+/* Case "Hachures" du panneau Travail de finales (issue #156, point 1) :
+   purement visuel côté client, masque les hachures déjà reçues/appliquées
+   sans nouvel appel au serveur ni changement de finaleKingRestrictedSquares
+   (static/finales.js). */
+#board.finale-hachures-off .square.finale-king-restricted::after {
+  display: none;
+}
+
+/* Case "Indice : coup à jouer" (issue #156, point 2) : bleu, nettement
+   distinct des hachures (rouge) et du dernier coup (jaune) ci-dessus. */
+.square.finale-hint-from { background: #50c8f0 !important; }
+.square.finale-hint-to   { background: #1a9bc0 !important; }
+
+/* Case "Montrer le coup que j'aurais dû jouer" (issue #156, point 3) :
+   rouge, affiché sur les cases départ/arrivée du meilleur coup de la
+   position D'AVANT le coup d'Alain, quand son verdict est une imprécision/
+   erreur/gaffe — distinct du bleu de l'indice ci-dessus. */
+.square.finale-missed-best-from { background: #e53935 !important; }
+.square.finale-missed-best-to   { background: #b71c1c !important; }
 
 /* ── Partie libre ── */
 #board.free-play-active .square { cursor: pointer; }

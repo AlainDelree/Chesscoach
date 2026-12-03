@@ -50,6 +50,144 @@ let finaleDemoActive  = false; // démonstration en cours (issue #28) : Stockfis
 let finaleKingRestrictedSquares = []; // cases algébriques hachurées (issue #28)
 let finaleDemoCoupsJoues = 0; // nombre de demi-coups joués dans la démonstration en cours (issue #29, contexte coach)
 
+// ── Issue #156 : trois cases "Hachures" / "Indice : coup à jouer" /
+// "Montrer le coup que j'aurais dû jouer" ───────────────────────────────────
+//
+// "Hachures" (finale-afficher-hachures) : purement visuel côté client (classe
+// CSS "finale-hachures-off" sur #board, voir board.css) — aucun état JS
+// dédié, finaleKingRestrictedSquares continue d'être reçu et appliqué comme
+// avant (onFinaleHachuresChange).
+//
+// "Indice : coup à jouer" (finale-afficher-indice) : finaleHintUci/
+// finaleHintSan portent le meilleur coup de la position COURANTE (demandé au
+// serveur via finale_hint, calculé par Stockfish seul — jamais d'IA),
+// finaleHintIndisponible distingue "pas encore demandé"/"non pertinent" de
+// "demandé mais analyse indisponible" (ne jamais inventer un coup).
+// Invalidés (remis à null/false) à chaque nouvelle position — voir
+// _finaleClearHintEtCoupDu ci-dessous — puis redemandés via
+// _finaleMaybeRequestHint si la case est cochée et que c'est le tour
+// d'Alain. _finaleHintRequestedFen mémorise la FEN de la dernière demande en
+// cours, pour ignorer une réponse arrivée après que la position a de nouveau
+// changé (finale_hint_response compare data.fen à finaleGame.fen()).
+//
+// "Montrer le coup que j'aurais dû jouer" (finale-afficher-coup-du) :
+// finaleMissedBestUci/San/Verdict portent le meilleur coup de la position
+// D'AVANT le dernier coup d'Alain, uniquement quand son verdict (transmis
+// par le serveur dans CHAQUE finale_stockfish_move, indépendamment de
+// "Commenter chaque coup") est imprecision/erreur/gaffe — jamais pour un
+// coup bon ou déjà le meilleur. Conservés jusqu'au prochain coup d'Alain (ou
+// Reprendre/Recommencer), indépendamment de l'état de la case : cocher la
+// case après coup les affiche immédiatement sans nouvel appel réseau.
+let finaleHintUci             = null;
+let finaleHintSan             = null;
+let finaleHintIndisponible    = false;
+let finaleHintRequestedFen    = null;
+let finaleMissedBestUci       = null;
+let finaleMissedBestSan       = null;
+let finaleMissedBestVerdict   = null;
+
+const FINALE_LS_HACHURES = "chesscoach_finale_hachures";
+const FINALE_LS_INDICE   = "chesscoach_finale_indice";
+const FINALE_LS_COUP_DU  = "chesscoach_finale_coup_du";
+
+const FINALE_VERDICT_LIBELLES = { imprecision: "Imprécision", erreur: "Erreur", gaffe: "Gaffe" };
+
+// Repli silencieux si localStorage est indisponible (navigation privée,
+// quota...) : ne doit jamais empêcher l'usage du mode finales (issue #156,
+// point 4).
+function _finaleAideStorageGet(key, defaultVal) {
+  try {
+    const v = window.localStorage ? localStorage.getItem(key) : null;
+    return v === null ? defaultVal : v === "1";
+  } catch (e) {
+    return defaultVal;
+  }
+}
+
+function _finaleAideStorageSet(key, val) {
+  try {
+    if (window.localStorage) localStorage.setItem(key, val ? "1" : "0");
+  } catch (e) { /* repli silencieux, voir commentaire ci-dessus */ }
+}
+
+function finaleIndiceEnabled() {
+  const cb = document.getElementById("finale-afficher-indice");
+  return !!(cb && cb.checked);
+}
+
+function finaleCoupDuEnabled() {
+  const cb = document.getElementById("finale-afficher-coup-du");
+  return !!(cb && cb.checked);
+}
+
+function applyFinaleHachuresClass() {
+  const cb = document.getElementById("finale-afficher-hachures");
+  const boardEl = document.getElementById("board");
+  if (boardEl) boardEl.classList.toggle("finale-hachures-off", !(cb && cb.checked));
+}
+
+function onFinaleHachuresChange() {
+  const cb = document.getElementById("finale-afficher-hachures");
+  _finaleAideStorageSet(FINALE_LS_HACHURES, !!(cb && cb.checked));
+  applyFinaleHachuresClass();
+}
+
+// Remet à zéro l'indice et l'indication rouge — appelé à chaque nouvelle
+// position connue (coup d'Alain, réponse de l'adversaire, Reprendre mon
+// coup, Recommencer/nouvelle finale, démonstration) pour qu'aucun des deux
+// ne reste affiché pour une position périmée.
+function _finaleClearHintEtCoupDu() {
+  finaleHintUci = null;
+  finaleHintSan = null;
+  finaleHintIndisponible = false;
+  finaleHintRequestedFen = null;
+  finaleMissedBestUci = null;
+  finaleMissedBestSan = null;
+  finaleMissedBestVerdict = null;
+}
+
+function onFinaleIndiceChange() {
+  _finaleAideStorageSet(FINALE_LS_INDICE, finaleIndiceEnabled());
+  if (finaleIndiceEnabled()) {
+    _finaleMaybeRequestHint();
+  } else {
+    finaleHintUci = null;
+    finaleHintSan = null;
+    finaleHintIndisponible = false;
+    renderFinaleBoard();
+    updateFinaleStatus();
+  }
+}
+
+function onFinaleCoupDuChange() {
+  _finaleAideStorageSet(FINALE_LS_COUP_DU, finaleCoupDuEnabled());
+  renderFinaleBoard();
+  updateFinaleStatus();
+}
+
+// Demande au serveur le meilleur coup de la position courante (Stockfish
+// seul, aucune IA) — seulement si la case est cochée, qu'une partie normale
+// (pas une démonstration) est en cours, pas terminée, et que c'est le tour
+// d'Alain. Jamais d'appel tant que ces conditions ne sont pas réunies.
+function _finaleMaybeRequestHint() {
+  if (!finaleIndiceEnabled()) return;
+  if (!finaleActive || finaleDemoActive || finaleGameOver || !finaleGame) return;
+  if (!finaleIsAlainTurn()) return;
+  const fen = finaleGame.fen();
+  finaleHintRequestedFen = fen;
+  socket.emit("finale_hint", { fen });
+}
+
+document.addEventListener("DOMContentLoaded", () => {
+  const hachuresCb = document.getElementById("finale-afficher-hachures");
+  if (hachuresCb) hachuresCb.checked = _finaleAideStorageGet(FINALE_LS_HACHURES, true);
+  const indiceCb = document.getElementById("finale-afficher-indice");
+  if (indiceCb) indiceCb.checked = _finaleAideStorageGet(FINALE_LS_INDICE, false);
+  const coupDuCb = document.getElementById("finale-afficher-coup-du");
+  if (coupDuCb) coupDuCb.checked = _finaleAideStorageGet(FINALE_LS_COUP_DU, false);
+  applyFinaleHachuresClass();
+});
+
 function finaleCommenterChaqueCoup() {
   const cb = document.getElementById("shared-auto-comment");
   return !!(cb && cb.checked);
@@ -120,6 +258,9 @@ function abandonFinaleGame() {
   finaleSelected  = null;
   finaleFenAvantCoup = null;
   finaleDemoActive = false;
+  finaleHintUci = null;
+  finaleHintSan = null;
+  finaleHintIndisponible = false;
   updateFinaleDemoNextButton();
   updateFinaleDemoToggleButton();
   const statusEl = document.getElementById("finale-status");
@@ -179,9 +320,13 @@ function reprendreFinaleCoup() {
   finaleGameOver = false;
   finaleSelected = null;
   finaleFenAvantCoup = null;
+  // Issue #156 : position périmée (on revient avant le dernier coup) —
+  // l'indice et le coup manqué ne s'appliquent plus à l'ancienne position.
+  _finaleClearHintEtCoupDu();
   hideGameOverBanner();
   renderFinaleBoard();
   updateFinaleStatus();
+  _finaleMaybeRequestHint();
   // Issue #65 point 5 : la partie redevient en cours — réactive "Demander
   // l'avis du coach".
   if (typeof updateSharedControlBar === "function") updateSharedControlBar();
@@ -262,6 +407,7 @@ function loadSelectedFinale(id) {
   finaleAbandonne = false;
   finaleFenAvantCoup = null;
   finaleDemoActive = false;
+  _finaleClearHintEtCoupDu();
   updateFinaleDemoNextButton();
   updateFinaleDemoToggleButton();
   setFinaleInverserCampsDisabled(false);
@@ -297,6 +443,7 @@ function startFinaleDemo() {
   finaleFenAvantCoup = null;
   finaleDemoActive = true;
   finaleDemoCoupsJoues = 0;
+  _finaleClearHintEtCoupDu();
   updateFinaleDemoNextButton();
   updateFinaleDemoToggleButton();
   if (statusEl) statusEl.textContent = "Chargement de la démonstration...";
@@ -333,6 +480,7 @@ function stopFinaleDemo() {
   finaleWaiting = true;
   finaleDemoActive = false;
   finaleFenAvantCoup = null;
+  _finaleClearHintEtCoupDu();
   updateFinaleDemoNextButton();
   updateFinaleDemoToggleButton();
   updateFinaleStatus();
@@ -363,6 +511,24 @@ function renderFinaleBoard(lastFrom, lastTo) {
     const sq = document.getElementById(`sq-${freeAlgebraicToSquareId(square)}`);
     if (sq) sq.classList.add("finale-king-restricted");
   });
+  // Issue #156, point 2 : indice "coup à jouer" (bleu) — masquage des
+  // hachures géré par pure CSS (applyFinaleHachuresClass), pas ici.
+  if (finaleIndiceEnabled() && finaleHintUci && finaleHintUci.length >= 4) {
+    const hFrom = document.getElementById(`sq-${freeAlgebraicToSquareId(finaleHintUci.slice(0, 2))}`);
+    const hTo   = document.getElementById(`sq-${freeAlgebraicToSquareId(finaleHintUci.slice(2, 4))}`);
+    if (hFrom) hFrom.classList.add("finale-hint-from");
+    if (hTo)   hTo.classList.add("finale-hint-to");
+  }
+  // Issue #156, point 3 : meilleur coup manqué (rouge), jusqu'au prochain
+  // coup (_finaleClearHintEtCoupDu) — cases de la position D'AVANT le coup
+  // d'Alain, pas forcément occupées par les mêmes pièces sur le plateau
+  // actuel (le plateau a déjà changé, cf. rapport de clôture).
+  if (finaleCoupDuEnabled() && finaleMissedBestUci && finaleMissedBestUci.length >= 4) {
+    const mFrom = document.getElementById(`sq-${freeAlgebraicToSquareId(finaleMissedBestUci.slice(0, 2))}`);
+    const mTo   = document.getElementById(`sq-${freeAlgebraicToSquareId(finaleMissedBestUci.slice(2, 4))}`);
+    if (mFrom) mFrom.classList.add("finale-missed-best-from");
+    if (mTo)   mTo.classList.add("finale-missed-best-to");
+  }
   renderHistory();
 }
 
@@ -376,6 +542,16 @@ function updateFinaleStatus() {
   else if (finaleGame.in_check())     text += " (échec)";
   if (finaleWaiting) {
     text += finaleDemoActive ? " — Stockfish (démonstration) réfléchit..." : " — Stockfish (pleine force) et le coach réfléchissent...";
+  }
+  // Issue #156, point 2 : indice écrit en notation algébrique.
+  if (finaleIndiceEnabled()) {
+    if (finaleHintUci && finaleHintSan) text += ` — Indice : ${finaleHintSan}`;
+    else if (finaleHintIndisponible)    text += " — Indice indisponible (analyse Stockfish indisponible)";
+  }
+  // Issue #156, point 3 : coup qu'il aurait fallu jouer, en notation algébrique.
+  if (finaleCoupDuEnabled() && finaleMissedBestUci && finaleMissedBestSan) {
+    const libelle = FINALE_VERDICT_LIBELLES[finaleMissedBestVerdict] || "Erreur";
+    text += ` — ${libelle} : le meilleur coup était ${finaleMissedBestSan}`;
   }
   statusEl.textContent = text;
 }
@@ -426,6 +602,11 @@ function onFinaleBoardClick(e) {
     return;
   }
 
+  // Issue #156 : le coup vient d'être joué — l'indice/le coup manqué de la
+  // position précédente sont désormais périmés (le prochain indice, s'il y
+  // en a un, ne pourra être redemandé qu'une fois la réponse de l'adversaire
+  // connue, cf. socket.on("finale_stockfish_move")).
+  _finaleClearHintEtCoupDu();
   renderFinaleBoard(move.from, move.to);
   finaleWaiting = true;
   finaleFenAvantCoup = fenAvant;
@@ -462,6 +643,7 @@ if (typeof socket !== "undefined") {
     if (_finaleCommentWait) { _finaleCommentWait.finish(); _finaleCommentWait = null; }
     finaleCampAlain = data.camp_alain === "noirs" ? "noirs" : "blancs";
     finaleKingRestrictedSquares = data.king_restricted_squares || [];
+    _finaleClearHintEtCoupDu();
     updateFinaleDemoNextButton();
     updateFinaleDemoToggleButton();
     setActiveMode("finale");
@@ -471,6 +653,7 @@ if (typeof socket !== "undefined") {
 
     _boardFlipped = (finaleCampAlain === "noirs");
     buildBoard();
+    applyFinaleHachuresClass();
     const boardEl = document.getElementById("board");
     if (boardEl) boardEl.onclick = onFinaleBoardClick;
 
@@ -481,6 +664,7 @@ if (typeof socket !== "undefined") {
     }
     renderFinaleBoard(lastFrom, lastTo);
     updateFinaleStatus();
+    _finaleMaybeRequestHint();
 
     // extraClass "coach-bubble-announce" (issue #95, point 5) : message
     // d'annonce envoyé par l'application au démarrage, pas une réponse à une
@@ -510,6 +694,7 @@ if (typeof socket !== "undefined") {
     finaleDemoCoupsJoues = 0;
     finaleCampAlain = data.camp_alain === "noirs" ? "noirs" : "blancs";
     finaleKingRestrictedSquares = data.king_restricted_squares || [];
+    _finaleClearHintEtCoupDu();
     updateFinaleDemoNextButton();
     updateFinaleDemoToggleButton();
     setActiveMode("finale");
@@ -519,6 +704,7 @@ if (typeof socket !== "undefined") {
 
     _boardFlipped = (finaleCampAlain === "noirs");
     buildBoard();
+    applyFinaleHachuresClass();
     const boardEl = document.getElementById("board");
     if (boardEl) boardEl.onclick = onFinaleBoardClick;
 
@@ -539,6 +725,28 @@ if (typeof socket !== "undefined") {
     if (!finaleActive || !finaleGame || !data) return;
 
     finaleKingRestrictedSquares = data.king_restricted_squares || [];
+    // Issue #156, point 3 : meilleur coup de la position D'AVANT le coup
+    // d'Alain + son verdict, transmis dans CET événement par le serveur
+    // (indépendamment de "Commenter chaque coup", sans appel IA) — affiché
+    // en rouge seulement si le verdict est une imprécision/erreur/gaffe
+    // (jamais pour un coup bon ou déjà le meilleur), et conservé même si la
+    // case "Montrer le coup que j'aurais dû jouer" n'est pas cochée tout de
+    // suite (elle le lira dès qu'elle sera cochée, onFinaleCoupDuChange).
+    finaleHintUci = null;
+    finaleHintSan = null;
+    finaleHintIndisponible = false;
+    finaleHintRequestedFen = null;
+    finaleMissedBestUci = null;
+    finaleMissedBestSan = null;
+    finaleMissedBestVerdict = null;
+    if (
+      !data.analyse_indisponible && data.meilleur_coup_avant_uci &&
+      ["imprecision", "erreur", "gaffe"].includes(data.verdict_qualite_officiel)
+    ) {
+      finaleMissedBestUci = data.meilleur_coup_avant_uci;
+      finaleMissedBestSan = data.meilleur_coup_avant_san;
+      finaleMissedBestVerdict = data.verdict_qualite_officiel;
+    }
     if (data.uci) {
       const move = finaleGame.move({
         from: data.uci.slice(0, 2),
@@ -558,6 +766,7 @@ if (typeof socket !== "undefined") {
       return;
     }
     updateFinaleStatus();
+    _finaleMaybeRequestHint();
     // Indicateur + délai maximal pour le commentaire automatique (issue
     // #105) — voir le commentaire équivalent dans opening.js.
     if (commentPending && typeof coachWaitBegin === "function") {
@@ -617,6 +826,7 @@ if (typeof socket !== "undefined") {
     // immédiatement par l'adversaire automatique si c'était son tour sur la
     // position atteinte (voir app.py on_finale_demo_stop).
     finaleDemoActive = false;
+    _finaleClearHintEtCoupDu();
     updateFinaleDemoNextButton();
     updateFinaleDemoToggleButton();
 
@@ -642,6 +852,28 @@ if (typeof socket !== "undefined") {
       if (typeof updateSharedControlBar === "function") updateSharedControlBar();
       return;
     }
+    updateFinaleStatus();
+    _finaleMaybeRequestHint();
+  });
+
+  // Issue #156, point 2 : réponse à finale_hint — ignorée si la position a
+  // déjà changé entre-temps (data.fen ne correspond plus à finaleGame.fen(),
+  // ex. Alain a joué pendant que la demande était en vol) ou si la case a
+  // été décochée entre-temps.
+  socket.on("finale_hint_response", (data) => {
+    if (!finaleActive || !finaleGame || !data) return;
+    if (data.fen !== finaleGame.fen() || data.fen !== finaleHintRequestedFen) return;
+    if (!finaleIndiceEnabled()) return;
+    if (data.disponible && data.uci) {
+      finaleHintUci = data.uci;
+      finaleHintSan = data.san;
+      finaleHintIndisponible = false;
+    } else {
+      finaleHintUci = null;
+      finaleHintSan = null;
+      finaleHintIndisponible = true;
+    }
+    renderFinaleBoard();
     updateFinaleStatus();
   });
 

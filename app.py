@@ -416,6 +416,7 @@ def _evaluate_move_for_coach(fen_avant: str, move: chess.Move) -> dict:
     rapport de clôture) — désormais qualite vaut None, propagé ici."""
     result = {
         "meilleur_coup": "",
+        "meilleur_coup_uci": "",
         "verdict_qualite": None,
         "verdict_delta_cp": None,
         "pv_coup_propose": "",
@@ -439,9 +440,10 @@ def _evaluate_move_for_coach(fen_avant: str, move: chess.Move) -> dict:
         result["pv_coup_propose"] = eval_result.get("pv_coup_propose", "")
         result["pv_meilleur_coup"] = eval_result.get("pv_meilleur_coup", "")
         result["analyse_indisponible"] = eval_result.get("analyse_indisponible", False) or (eval_result.get("qualite") is None)
-        
+
         meilleur_coup_uci = eval_result.get("meilleur_coup")
         if meilleur_coup_uci:
+            result["meilleur_coup_uci"] = meilleur_coup_uci
             try:
                 result["meilleur_coup"] = board.san(chess.Move.from_uci(meilleur_coup_uci))
             except Exception:
@@ -4231,6 +4233,49 @@ def on_finale_abandon(_data):
     _finale_demo_board = None
 
 
+@socketio.on("finale_hint")
+def on_finale_hint(data):
+    """Case "Indice : coup à jouer" (issue #156, point 2) : meilleur coup de
+    la position courante transmise par le client, uniquement calculé quand
+    cet événement est émis (le client ne l'émet que si la case est cochée),
+    via le même moteur d'évaluation que le reste du mode finales
+    (EngineManager.evaluate, déjà utilisé par _eval_blancs_apres) — AUCUN
+    appel au modèle de langage ici, juste Stockfish. fen est fournie par le
+    client (pas d'état de plateau tenu côté serveur en jeu normal,
+    contrairement à la démonstration/_finale_demo_board)."""
+    fen = (data or {}).get("fen", "")
+    if not engine_manager:
+        # Issue #156, point 2 : répondre explicitement "indisponible" plutôt
+        # qu'une erreur générique non rattachée à la demande d'indice — le
+        # client doit pouvoir l'écrire clairement sur la ligne d'état plutôt
+        # que d'inventer un coup.
+        emit("finale_hint_response", {"fen": fen, "uci": None, "san": None, "disponible": False})
+        return
+    try:
+        board = chess.Board(fen)
+    except Exception:
+        emit("finale_error", {"error": "fen_ou_coup_invalide"})
+        return
+
+    eval_info = engine_manager.evaluate(board, depth=DEPTH_EXERCICE_TEMPS_REEL)
+    best_uci = eval_info.get("best_move")
+    disponible = bool(best_uci) and not eval_info.get("indisponible")
+    best_san = ""
+    if disponible:
+        try:
+            best_san = board.san(chess.Move.from_uci(best_uci))
+        except Exception:
+            disponible = False
+            best_uci = None
+
+    emit("finale_hint_response", {
+        "fen": fen,
+        "uci": best_uci if disponible else None,
+        "san": best_san if disponible else None,
+        "disponible": disponible,
+    })
+
+
 @socketio.on("finale_move")
 def on_finale_move(data):
     """Traite un coup joué par Alain en mode "travail de finales" (issue
@@ -4294,6 +4339,18 @@ def on_finale_move(data):
         "game_over": game_over_info is not None,
         "game_over_info": game_over_info,
         "king_restricted_squares": _finale_restricted_king_squares(board, _finale_camp_perdant),
+        # Issue #156, point 3 : meilleur coup de la position D'AVANT le coup
+        # d'Alain + verdict officiel (déjà calculés ci-dessus par
+        # _evaluate_move_for_coach pour le commentaire du coach, AUCUN appel
+        # Stockfish/IA supplémentaire ici) — transmis dans CET événement,
+        # indépendamment de la case "Commenter chaque coup" (commenter) et
+        # même si la partie se termine sur ce coup (game_over_info), pour que
+        # la case "Montrer le coup que j'aurais dû jouer" fonctionne dans les
+        # deux cas (cf. docs/contexte/finales.md).
+        "meilleur_coup_avant_uci": eval_result["meilleur_coup_uci"] or None,
+        "meilleur_coup_avant_san": eval_result["meilleur_coup"] or None,
+        "verdict_qualite_officiel": eval_result.get("verdict_qualite_officiel"),
+        "analyse_indisponible": eval_result["analyse_indisponible"],
     })
 
     if game_over_info is not None or not commenter:
