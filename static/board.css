@@ -283,9 +283,29 @@
 /* Case "Montrer le coup que j'aurais dû jouer" (issue #156, point 3) :
    rouge, affiché sur les cases départ/arrivée du meilleur coup de la
    position D'AVANT le coup d'Alain, quand son verdict est une imprécision/
-   erreur/gaffe — distinct du bleu de l'indice ci-dessus. */
-.square.finale-missed-best-from { background: #e53935 !important; }
-.square.finale-missed-best-to   { background: #b71c1c !important; }
+   erreur/gaffe — distinct du bleu de l'indice ci-dessus.
+   Issue #160 (diagnostic) : un simple "background" (ci-dessus avant cette
+   issue) se fait masquer par les hachures (.finale-king-restricted::after,
+   position:absolute + z-index:5) ET passe toujours DERRIÈRE le jaune du
+   dernier coup (.last-move-from/-to, lui aussi en plain "background", mais
+   pouvant être réordonné par un futur ajout de règle) dès que les deux
+   s'appliquent à la même case — constaté en pratique sur les finales
+   "boxer le roi" (K+pièce(s) mineure(s) contre K), où le meilleur coup
+   tombe souvent sur une case hachurée. Un ::before positionné avec un
+   z-index supérieur aux hachures (6 > 5) le fait passer AU-DESSUS dans
+   tous les cas, quel que soit l'ordre des règles — semi-transparent pour
+   garder la pièce lisible, plein (pas de hachures) pour rester nettement
+   distinct visuellement de la case hachurée superposée. */
+.square.finale-missed-best-from::before,
+.square.finale-missed-best-to::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 6;
+}
+.square.finale-missed-best-from::before { background: rgba(229, 57, 53, 0.85); }
+.square.finale-missed-best-to::before   { background: rgba(183, 28, 28, 0.85); }
 
 /* ── Partie libre ── */
 #board.free-play-active .square { cursor: pointer; }

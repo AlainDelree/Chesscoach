@@ -206,8 +206,12 @@ def test_css_classes_distinctes():
 
     # Couleurs effectivement différentes les unes des autres (sinon
     # l'indice et le dernier coup/les hachures seraient confondus à l'œil).
+    # Issue #160 : finale-missed-best-from/to sont désormais exposées via un
+    # ::before dédié (z-index au-dessus des hachures, voir
+    # docs/contexte/finales.md) plutôt qu'un simple "background" direct sur
+    # la classe — le "(::before)?" optionnel couvre les deux cas.
     def _bg(selector):
-        m = re.search(re.escape(selector) + r"\s*\{[^}]*background:\s*([^;!]+)", css)
+        m = re.search(re.escape(selector) + r"(?:::before)?\s*\{[^}]*background:\s*([^;!]+)", css)
         return m.group(1).strip() if m else None
 
     couleurs = {

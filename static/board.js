@@ -418,6 +418,24 @@ function reviewGoTo(index) {
   }
 }
 
+// Issue #160 : notation du meilleur coup manqué entre parenthèses, à côté
+// du coup d'Alain jugé imprécision/erreur/gaffe en mode "Travail de
+// finales" — ex. "Ke5 (Bc6)". m.missedBest = { verdict, bestSan } n'est
+// attaché par getActiveModeMoves() (controls.js) que pour ce mode (jamais
+// pour free/pedagogic/opening) ; même rouge que les cases de l'échiquier
+// (#e53935, voir .square.finale-missed-best-from, board.css). Conditionné
+// par finaleCoupDuEnabled() (finales.js) — disparaît dès que la case
+// "Montrer le coup que j'aurais dû jouer" est décochée, sans toucher à
+// move.missedBest lui-même (pas de nouvel appel réseau au moment de
+// cocher/décocher).
+function _finaleMissedBestHistorySpan(m) {
+  if (!m || !m.missedBest) return "";
+  if (typeof finaleCoupDuEnabled !== "function" || !finaleCoupDuEnabled()) return "";
+  const libelles = (typeof FINALE_VERDICT_LIBELLES !== "undefined") ? FINALE_VERDICT_LIBELLES : {};
+  const libelle = libelles[m.missedBest.verdict] || "Erreur";
+  return ` <span style="color:#e53935;" title="${libelle} : le meilleur coup était ${m.missedBest.bestSan}">(${m.missedBest.bestSan})</span>`;
+}
+
 function renderHistory(activeIdx) {
   const histEl = document.getElementById("historique");
   if (!histEl) return;
@@ -465,8 +483,8 @@ function renderHistory(activeIdx) {
           ? `style="padding:2px 4px;color:${colorB};${activeB}"`
           : `style="padding:2px 4px;cursor:pointer;color:${colorB};${activeB}" onclick="reviewGoTo(${idxB})"`;
         html += `<tr>`;
-        html += mw ? `<td ${attrsW}>${i+1}. ${mw.san}${qualiteSymbole(mw.qualite)}</td>` : `<td></td>`;
-        html += mb ? `<td ${attrsB}>${mb.san}${qualiteSymbole(mb.qualite)}</td>` : `<td></td>`;
+        html += mw ? `<td ${attrsW}>${i+1}. ${mw.san}${qualiteSymbole(mw.qualite)}${_finaleMissedBestHistorySpan(mw)}</td>` : `<td></td>`;
+        html += mb ? `<td ${attrsB}>${mb.san}${qualiteSymbole(mb.qualite)}${_finaleMissedBestHistorySpan(mb)}</td>` : `<td></td>`;
         html += `</tr>`;
     }
     html += '</table>';

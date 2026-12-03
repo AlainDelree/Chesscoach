@@ -83,6 +83,11 @@ let finaleDemoCoupsJoues = 0; // nombre de demi-coups joués dans la démonstrat
 // coup bon ou déjà le meilleur. Conservés jusqu'au prochain coup d'Alain (ou
 // Reprendre/Recommencer), indépendamment de l'état de la case : cocher la
 // case après coup les affiche immédiatement sans nouvel appel réseau.
+// Issue #160 : en PLUS de ces cases rouges sur l'échiquier (qui ne portent
+// que sur le dernier coup), la même analyse est désormais aussi conservée
+// pour TOUS les coups d'Alain de la partie dans finaleMoveAnalysis
+// ci-dessous, affichée dans l'historique des coups ("Ke5 (Bc6)") tant que
+// la case est cochée.
 let finaleHintUci             = null;
 let finaleHintSan             = null;
 let finaleHintIndisponible    = false;
@@ -90,6 +95,18 @@ let finaleHintRequestedFen    = null;
 let finaleMissedBestUci       = null;
 let finaleMissedBestSan       = null;
 let finaleMissedBestVerdict   = null;
+// Issue #160 : trace PERMANENTE (contrairement à finaleMissedBestUci/San/
+// Verdict ci-dessus, qui ne portent que sur le DERNIER coup) de l'analyse
+// déjà reçue pour chaque coup d'Alain de la partie en cours, affichée dans
+// l'historique des coups tant que la case est cochée (rendu dans
+// getActiveModeMoves(), controls.js, et renderHistory(), board.js) —
+// jamais de nouvel appel réseau pour l'afficher/la masquer. Clé = index 1
+// du coup dans finaleGame.history() (même convention que _idx dans
+// renderHistory), valeur = { verdict, bestSan }. Remise à zéro par
+// _finaleResetMoveAnalysis() à chaque nouvelle position de départ connue
+// (nouvelle finale/démonstration, "Reprendre mon coup") — jamais pour la
+// réponse de l'adversaire ni un simple coup "bon".
+let finaleMoveAnalysis        = {};
 
 const FINALE_LS_HACHURES = "chesscoach_finale_hachures";
 const FINALE_LS_INDICE   = "chesscoach_finale_indice";
@@ -149,6 +166,15 @@ function _finaleClearHintEtCoupDu() {
   finaleMissedBestUci = null;
   finaleMissedBestSan = null;
   finaleMissedBestVerdict = null;
+}
+
+// Issue #160 : remet à zéro la trace permanente de l'historique
+// (finaleMoveAnalysis) — appelé séparément de _finaleClearHintEtCoupDu()
+// ci-dessus, UNIQUEMENT quand toute la partie en cours change (nouvelle
+// finale/démonstration, "Reprendre mon coup") — jamais après un simple
+// coup, où la trace des coups précédents doit au contraire être conservée.
+function _finaleResetMoveAnalysis() {
+  finaleMoveAnalysis = {};
 }
 
 function onFinaleIndiceChange() {
@@ -328,6 +354,10 @@ function reprendreFinaleCoup() {
   // Issue #156 : position périmée (on revient avant le dernier coup) —
   // l'indice et le coup manqué ne s'appliquent plus à l'ancienne position.
   _finaleClearHintEtCoupDu();
+  // Issue #160 : finaleGame est reconstruit depuis une simple FEN (aucun
+  // historique chess.js) — toute trace précédente référencerait des index
+  // de coups qui n'existent plus, "la ligne du coup repris est retirée".
+  _finaleResetMoveAnalysis();
   hideGameOverBanner();
   renderFinaleBoard();
   updateFinaleStatus();
@@ -446,6 +476,9 @@ function loadSelectedFinale(id) {
   finaleFenAvantCoup = null;
   finaleDemoActive = false;
   _finaleClearHintEtCoupDu();
+  // Issue #160 : nouvelle finale/mat choisi — l'historique affiché va
+  // repartir de zéro (finale_started), toute trace précédente est périmée.
+  _finaleResetMoveAnalysis();
   updateFinaleDemoNextButton();
   updateFinaleDemoToggleButton();
   setFinaleInverserCampsDisabled(false);
@@ -684,6 +717,10 @@ if (typeof socket !== "undefined") {
     finaleCampAlain = data.camp_alain === "noirs" ? "noirs" : "blancs";
     finaleKingRestrictedSquares = data.king_restricted_squares || [];
     _finaleClearHintEtCoupDu();
+    // Issue #160 : nouvelle finale — finaleGame est toujours reconstruit
+    // ci-dessus (new Chess(data.fen)), aucun coup de la trace précédente
+    // n'a de sens ici.
+    _finaleResetMoveAnalysis();
     updateFinaleDemoNextButton();
     updateFinaleDemoToggleButton();
     setActiveMode("finale");
@@ -725,6 +762,11 @@ if (typeof socket !== "undefined") {
     // effacerait.
     if (!finaleGame || finaleGame.fen() !== data.fen) {
       finaleGame = new Chess(data.fen);
+      // Issue #160 : finaleGame vient d'être reconstruit depuis une simple
+      // FEN (voir commentaire ci-dessus) — contrairement au cas où la même
+      // partie se poursuit tel quel, toute trace précédente référencerait
+      // des index de coups qui n'existent plus dans ce nouvel historique.
+      _finaleResetMoveAnalysis();
     }
     finaleActive    = true;
     finaleSelected  = null;
@@ -786,6 +828,21 @@ if (typeof socket !== "undefined") {
       finaleMissedBestUci = data.meilleur_coup_avant_uci;
       finaleMissedBestSan = data.meilleur_coup_avant_san;
       finaleMissedBestVerdict = data.verdict_qualite_officiel;
+    }
+    // Issue #160 : trace PERMANENTE dans l'historique (contrairement aux
+    // trois variables ci-dessus, qui ne portent que sur ce dernier coup) —
+    // finaleGame.history().length vaut ICI exactement l'index 1-based du
+    // coup d'Alain qui vient d'être joué (déjà poussé dans onFinaleBoardClick,
+    // la réponse de l'adversaire pas encore poussée ci-dessous), même
+    // convention que _idx dans renderHistory (board.js).
+    const _finaleIdxCoupAlain = finaleGame.history().length;
+    if (finaleMissedBestUci) {
+      finaleMoveAnalysis[_finaleIdxCoupAlain] = {
+        verdict: finaleMissedBestVerdict,
+        bestSan: finaleMissedBestSan,
+      };
+    } else {
+      delete finaleMoveAnalysis[_finaleIdxCoupAlain];
     }
     if (data.uci) {
       const move = finaleGame.move({

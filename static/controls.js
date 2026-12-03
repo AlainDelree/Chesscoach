@@ -472,12 +472,26 @@ function activeModeGameState() {
 function getActiveModeMoves() {
   const game = _activeModeGameInstance();
   if (!game) return null;
-  return game.history({ verbose: true }).map((m) => ({
-    san: m.san,
-    uci: m.from + m.to + (m.promotion || ""),
-    color: m.color === "w" ? "white" : "black",
-    qualite: "bon",
-  }));
+  return game.history({ verbose: true }).map((m, i) => {
+    const move = {
+      san: m.san,
+      uci: m.from + m.to + (m.promotion || ""),
+      color: m.color === "w" ? "white" : "black",
+      qualite: "bon",
+    };
+    // Issue #160 : trace permanente du "coup que j'aurais dû jouer" (mode
+    // "Travail de finales" uniquement) — finaleMoveAnalysis (finales.js)
+    // est indexé 1-based comme ici (i+1), même convention que _idx dans
+    // renderHistory (board.js). Absent pour tout autre mode : move.missedBest
+    // reste undefined, aucun changement de comportement ailleurs.
+    if (
+      typeof activeMode !== "undefined" && activeMode === "finale" &&
+      typeof finaleMoveAnalysis !== "undefined" && finaleMoveAnalysis[i + 1]
+    ) {
+      move.missedBest = finaleMoveAnalysis[i + 1];
+    }
+    return move;
+  });
 }
 
 // Position de départ réelle de la partie en cours du mode actif (issue #77) —

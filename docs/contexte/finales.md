@@ -109,12 +109,33 @@ au chargement — indépendantes et combinables :
   dupliqué) : donc disponibles même si "Commenter chaque coup" est décoché
   et même si la partie se termine sur ce coup (cas où le commentaire normal
   est sauté, voir le filtre `if game_over_info is not None or not commenter`).
+  Les cases rouges (`.square.finale-missed-best-from/-to`, `board.css`) sont
+  dessinées via un `::before` à `z-index` strictement supérieur aux hachures
+  (`.finale-king-restricted::after`) — issue #160 : un simple "background"
+  se faisait auparavant masquer par la hachure dès que le meilleur coup
+  tombait sur une case hachurée (fréquent sur les finales "boxer le roi",
+  roi + pièce(s) mineure(s) contre roi).
+- **Historique** (issue #160) : tant que la case est cochée, chaque coup
+  d'Alain déjà joué dans la partie en cours et classé imprécision/erreur/
+  gaffe affiche entre parenthèses, dans la même couleur rouge, la notation
+  du meilleur coup (ex. "Ke5 (Bc6)", infobulle = le verdict) — pour TOUS
+  les coups de la partie, pas seulement le dernier. Donnée persistée côté
+  client dans `finaleMoveAnalysis` (`finales.js`, clé = index 1-based du
+  coup comme `_idx` dans `renderHistory`), lue par `getActiveModeMoves()`
+  (`controls.js`, uniquement si `activeMode === "finale"`) et rendue par
+  `_finaleMissedBestHistorySpan()` (`board.js`) — cocher/décocher la case
+  n'affecte que l'affichage, jamais `finaleMoveAnalysis` lui-même (aucun
+  nouvel appel serveur). Remise à zéro par `_finaleResetMoveAnalysis()`
+  (nouvelle finale/démonstration, "Reprendre mon coup") — jamais après un
+  simple coup, où la trace des coups précédents doit être conservée.
 
 **Invalidation** : les deux aides (indice/coup manqué) sont remises à zéro à
 chaque nouvelle position connue — coup d'Alain, réponse de l'adversaire,
 "Reprendre mon coup", "Recommencer"/nouvelle finale, démarrage/arrêt de
 démonstration (`_finaleClearHintEtCoupDu`, finales.js) — jamais affichées
-pour une position périmée.
+pour une position périmée. La trace permanente de l'historique ci-dessus
+suit une invalidation distincte (`_finaleResetMoveAnalysis`, voir plus haut),
+puisqu'elle doit au contraire survivre aux coups suivants de la même partie.
 
 **Limite connue de l'indication rouge** : elle reste affichée (cases +
 ligne d'état) jusqu'au prochain coup d'Alain, PAS jusqu'à la prochaine
@@ -122,5 +143,20 @@ réponse de l'adversaire — le plateau a donc déjà changé (la réponse
 automatique a été jouée) quand elle est visible ; c'est un repère sur des
 cases, pas une position reconstruite. Cocher la case après coup l'affiche
 immédiatement pour la dernière gaffe connue (donnée conservée côté client
-indépendamment de l'état de la case au moment du coup), mais uniquement pour
-CE dernier coup — aucun historique des gaffes précédentes n'est conservé.
+indépendamment de l'état de la case au moment du coup) ; l'historique
+complet de la partie (voir ci-dessus) n'a lui pas cette limite.
+
+**Limite connue du verdict officiel dans une finale déjà massivement
+gagnante** (constatée à l'usage, issue #160, hors périmètre : ne pas
+modifier la classification pour cette raison) : `classify_move_lichess`
+(`engine_stockfish.py`) compare des probabilités de gain dérivées d'un
+score plafonné à ±1000cp (`cp_to_win_probability`). Si la position reste
+massivement gagnante avant ET après un coup (mat forcé ou simplement très
+au-dessus de 1000cp des deux côtés — cas fréquent en K+pièce(s)
+mineure(s) contre K), les deux évaluations clampent au même plafond : la
+chute de probabilité vaut 0, donc le verdict reste "bon" même pour un coup
+qui allonge inutilement le mat. Aucune case rouge/notation n'apparaît
+alors, ce qui est le comportement actuel du classificateur, pas un bug de
+l'aide "Montrer le coup que j'aurais dû jouer" elle-même (voir
+`test_issue160_finale_coup_du.py`, `TestFinaleCoupDuServeur`, qui le
+reproduit avec un vrai Stockfish).
