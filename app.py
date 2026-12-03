@@ -31,6 +31,7 @@ import game_facts
 import lichess_puzzles
 import llm_coach
 import opening_book
+import syzygy_tables
 import version_info
 from engine_stockfish import (
     DEPTH_ANALYSE_PARTIE,
@@ -456,6 +457,56 @@ def _evaluate_move_for_coach(fen_avant: str, move: chess.Move) -> dict:
     except Exception:
         logger.debug("_eval_coup_pour_coach : évaluation indisponible", exc_info=True)
     return result
+
+
+def _evaluer_verdict_technique_finale(fen_avant: str, move: chess.Move, coup_moteur_uci: str | None) -> dict | None:
+    """Verdict technique propre au mode "travail de finales" (issue #161),
+    fondé sur la distance DTZ des tables Syzygy (syzygy_tables.py, lecture
+    DIRECTE des fichiers .rtbw/.rtbz, distincte de l'option UCI SyzygyPath
+    du moteur) — jamais le verdict officiel Lichess (classify_move_lichess),
+    qui ne détecte pas les coups qui conservent la victoire mais l'éloignent
+    (cf. étude de faisabilité citée par l'issue, et docs/contexte/finales.md).
+    Appelé UNIQUEMENT par on_finale_move, et UNIQUEMENT quand le verdict
+    officiel du coup est déjà "bon" (exclusion mutuelle, point 3 de
+    l'issue — vérifiée par l'appelant, pas ici).
+
+    Retourne None (repli silencieux, jamais d'exception) si : hors périmètre
+    des tables (plus de 5 pièces ou tables absentes/incomplètes pour cette
+    combinaison de matériel), position de départ pas déjà gagnante pour le
+    camp qui joue `move`, le coup joué ne conserve pas lui-même cette
+    victoire (cas qui aurait de toute façon déjà dû être classé gaffe par le
+    verdict officiel), une sonde échoue, ou l'écart à la meilleure distance
+    ne dépasse pas le seuil (config.FINALE_SEUIL_GAGNANT_INUTILE_DEMI_COUPS).
+
+    Sinon, retourne {"verdict": "gagnant_mais_inutile", "coup_plus_rapide_uci":
+    str, "coup_plus_rapide_san": str, "ecart_demi_coups": int} — le coup le
+    plus rapide départagé par coup_moteur_uci en cas d'égalité de distance
+    (point 6 de l'issue, voir syzygy_tables.coup_le_plus_rapide)."""
+    try:
+        board_avant = chess.Board(fen_avant)
+        distances = syzygy_tables.distances_dtz_coups_gagnants(board_avant)
+        if distances is None:
+            return None
+        distance_jouee = distances.get(move.uci())
+        if distance_jouee is None:
+            return None
+        coup_plus_rapide_uci, meilleure_distance = syzygy_tables.coup_le_plus_rapide(
+            distances, coup_moteur_uci
+        )
+        ecart = distance_jouee - meilleure_distance
+        if ecart <= config.FINALE_SEUIL_GAGNANT_INUTILE_DEMI_COUPS:
+            return None
+        return {
+            "verdict": "gagnant_mais_inutile",
+            "coup_plus_rapide_uci": coup_plus_rapide_uci,
+            "coup_plus_rapide_san": board_avant.san(chess.Move.from_uci(coup_plus_rapide_uci)),
+            "ecart_demi_coups": ecart,
+        }
+    except Exception:
+        logger.debug(
+            "_evaluer_verdict_technique_finale : indisponible pour cette position", exc_info=True
+        )
+        return None
 
 
 # Mode série, étape 1 (issue #139, suite #125) : libellés français des
@@ -4268,6 +4319,21 @@ def on_finale_hint(data):
     eval_info = engine_manager.evaluate(board, depth=DEPTH_EXERCICE_TEMPS_REEL)
     best_uci = eval_info.get("best_move")
     disponible = bool(best_uci) and not eval_info.get("indisponible")
+
+    # Issue #161, point 6 : dans le périmètre des tables Syzygy (5 pièces ou
+    # moins, position déjà gagnante pour le camp au trait, tables
+    # disponibles), le coup indiqué doit être le PLUS RAPIDE selon la
+    # distance DTZ — départagé par le coup du moteur ci-dessus en cas
+    # d'égalité (syzygy_tables.coup_le_plus_rapide) — plutôt que le simple
+    # meilleur coup moteur. Hors périmètre (distances is None), l'indice
+    # reste celui du moteur, inchangé.
+    distances = syzygy_tables.distances_dtz_coups_gagnants(board)
+    if distances is not None:
+        best_uci, _ = syzygy_tables.coup_le_plus_rapide(
+            distances, best_uci if disponible else None
+        )
+        disponible = True
+
     best_san = ""
     if disponible:
         try:
@@ -4322,6 +4388,16 @@ def on_finale_move(data):
     eval_result = _evaluate_move_for_coach(fen_avant, move)
     meilleur_coup_san = eval_result["meilleur_coup"]
 
+    # Verdict technique "gagnant mais inutile" (issue #161, tables Syzygy) —
+    # exclusion mutuelle avec le verdict officiel (point 3) : calculé
+    # UNIQUEMENT quand celui-ci est déjà "bon", jamais pour imprécision/
+    # erreur/gaffe (déjà couverts par la case "coup manqué" ci-dessous).
+    verdict_technique_finale = None
+    if eval_result.get("verdict_qualite_officiel") == "bon" and not eval_result["analyse_indisponible"]:
+        verdict_technique_finale = _evaluer_verdict_technique_finale(
+            fen_avant, move, eval_result.get("meilleur_coup_uci") or None
+        )
+
     board.push(move)
 
     # Évaluation Stockfish réelle de la position résultant du coup d'Alain
@@ -4359,6 +4435,11 @@ def on_finale_move(data):
         "meilleur_coup_avant_san": eval_result["meilleur_coup"] or None,
         "verdict_qualite_officiel": eval_result.get("verdict_qualite_officiel"),
         "analyse_indisponible": eval_result["analyse_indisponible"],
+        # Issue #161 : verdict technique "gagnant mais inutile" (tables
+        # Syzygy), JAMAIS transmis au coach/au LLM (absent de `context`
+        # ci-dessous) — None si hors périmètre des tables, verdict officiel
+        # différent de "bon", ou écart sous le seuil.
+        "verdict_technique_finale": verdict_technique_finale,
     })
 
     if game_over_info is not None or not commenter:

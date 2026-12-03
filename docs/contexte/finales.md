@@ -96,6 +96,14 @@ au chargement — indépendantes et combinables :
   porte la FEN interrogée (`finaleHintRequestedFen`) : une réponse dont la
   FEN ne correspond plus à la position courante est ignorée (évite d'afficher
   un indice périmé si Alain a rejoué pendant l'aller-retour réseau).
+  Issue #161 : dans le périmètre des tables Syzygy (voir "Verdict technique"
+  ci-dessous), `on_finale_hint` remplace ce coup moteur par le coup le PLUS
+  RAPIDE selon la distance DTZ (`syzygy_tables.distances_dtz_coups_gagnants`
+  + `coup_le_plus_rapide`, départagé par le coup moteur en cas d'égalité) —
+  constat fait en écrivant l'issue : sur la position de test (roi+cavalier+fou
+  contre roi), Stockfish seul pouvait désigner un coup gagnant mais 4 coups
+  plus lent que le plus rapide. Hors périmètre des tables, l'indice reste
+  celui du moteur, inchangé.
 - **Montrer le coup que j'aurais dû jouer** (`#finale-afficher-coup-du`) :
   après un coup d'Alain classé imprécision/erreur/gaffe (méthode officielle
   Lichess, voir fiche `classification_coups`), affiche en rouge
@@ -128,6 +136,53 @@ au chargement — indépendantes et combinables :
   nouvel appel serveur). Remise à zéro par `_finaleResetMoveAnalysis()`
   (nouvelle finale/démonstration, "Reprendre mon coup") — jamais après un
   simple coup, où la trace des coups précédents doit être conservée.
+- **Verdict technique "gagnant mais inutile"** (issue #161) : le verdict
+  officiel Lichess (chute de probabilité de gain, voir fiche
+  `classification_coups`) ne voit pas les coups qui CONSERVENT la victoire
+  mais l'éloignent — dans une finale déjà massivement gagnante, l'évaluation
+  avant et après clampe au même plafond, chute nulle, verdict "bon" même
+  pour un coup qui allonge inutilement le mat (cas déjà documenté plus bas,
+  "Limite connue du verdict officiel"). `syzygy_tables.py` (nouveau module,
+  lecture DIRECTE des tables via `chess.syzygy` — distinct de l'option UCI
+  SyzygyPath du moteur, voir fiche `syzygy_tailscale`) sonde la distance DTZ
+  (point de vue du camp AU TRAIT, coïncide avec la distance au mat pour les
+  finales sans pion) de chaque coup légal de la position d'avant. Calculé
+  par `app._evaluer_verdict_technique_finale`, appelé par `on_finale_move`
+  **uniquement** quand le verdict officiel du coup est déjà "bon" (exclusion
+  mutuelle stricte avec imprécision/erreur/gaffe — jamais les deux à la
+  fois) : si l'écart entre la distance du coup joué et la meilleure distance
+  atteignable dépasse `config.FINALE_SEUIL_GAGNANT_INUTILE_DEMI_COUPS` (6
+  demi-coups, soit 3 coups complets — pas réglable depuis l'interface), le
+  coup est "gagnant mais inutile". Périmètre : 5 pièces ou moins (rois
+  compris) ET tables disponibles pour cette combinaison exacte de matériel ;
+  toute sonde manquante ou hors périmètre replie SILENCIEUSEMENT sur aucun
+  verdict technique (jamais d'exception, jamais d'heuristique inventée) —
+  en particulier, une nulle théorique (ex. Philidor) ne produit jamais ce
+  verdict (sa distance DTZ de départ n'est pas un gain pour le camp au
+  trait). Jamais donné pour la réponse de l'adversaire, seulement pour un
+  coup d'Alain.
+
+  Transmis par `on_finale_move` dans **chaque** `finale_stockfish_move` via
+  le champ `verdict_technique_finale` (`None`, ou
+  `{"verdict": "gagnant_mais_inutile", "coup_plus_rapide_uci", "coup_plus_rapide_san",
+  "ecart_demi_coups"}`) — même garantie de disponibilité que
+  `meilleur_coup_avant_uci` (indépendant de "Commenter chaque coup", présent
+  même si la partie se termine sur ce coup). **Jamais transmis à
+  `llm_coach`/au LLM** : absent du `context`/des `messages` construits pour
+  `get_coach_response`, ne change ni le contenu ni le déclenchement du
+  commentaire du coach.
+
+  Affichage (`finales.js`, `socket.on("finale_stockfish_move")`) : réutilise
+  EXACTEMENT le même mécanisme que "Montrer le coup que j'aurais dû jouer"
+  ci-dessus (mêmes variables `finaleMissedBestUci`/`San`/`Verdict`, mêmes
+  cases rouges, même ligne d'état, même trace d'historique) — en repli
+  (`else if`) quand le bloc du verdict officiel ne s'applique pas,
+  jamais en plus de lui. `FINALE_VERDICT_LIBELLES.gagnant_mais_inutile`
+  fournit le libellé/l'infobulle ("Gagnant mais inutile"). Aucune nouvelle
+  classe CSS, aucune nouvelle case dans l'interface : sous le contrôle de la
+  même case "Montrer le coup que j'aurais dû jouer", mêmes remises à zéro
+  (`_finaleClearHintEtCoupDu`/`_finaleResetMoveAnalysis`) sur "Reprendre mon
+  coup"/"Recommencer"/abandon/changement de finale/case décochée.
 
 **Invalidation** : les deux aides (indice/coup manqué) sont remises à zéro à
 chaque nouvelle position connue — coup d'Alain, réponse de l'adversaire,

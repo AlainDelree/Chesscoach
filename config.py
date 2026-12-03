@@ -122,6 +122,13 @@ BOOK_PATH = DATA_DIR / "books" / "gm2001.bin"
 # SyzygyPath, plutôt que de supposer qu'elles sont là.
 SYZYGY_PATH = ENGINES_DIR / "syzygy"
 
+# Mode "travail de finales" : seuil de l'écart de distance DTZ (voir
+# syzygy_tables.py) au-delà duquel un coup gagnant mais plus lent que le
+# meilleur est classé "gagnant mais inutile" (issue #161) — en DEMI-COUPS,
+# volontairement pas réglable depuis l'interface. Valeur de départ : 3 coups
+# complets (6 demi-coups), cf. rapport de clôture de l'issue #161.
+FINALE_SEUIL_GAGNANT_INUTILE_DEMI_COUPS = 6
+
 LLM_API_KEY = os.environ.get("ANTHROPIC_API_KEY", "")
 
 # Configuration Mistral (issue #112) — clé API et modèle pour le second avis

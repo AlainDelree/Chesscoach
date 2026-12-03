@@ -112,7 +112,14 @@ const FINALE_LS_HACHURES = "chesscoach_finale_hachures";
 const FINALE_LS_INDICE   = "chesscoach_finale_indice";
 const FINALE_LS_COUP_DU  = "chesscoach_finale_coup_du";
 
-const FINALE_VERDICT_LIBELLES = { imprecision: "Imprécision", erreur: "Erreur", gaffe: "Gaffe" };
+// Issue #161 : "gagnant_mais_inutile" vient du verdict TECHNIQUE (tables
+// Syzygy, voir plus bas), jamais du verdict officiel Lichess — s'affiche
+// avec exactement le même mécanisme (cases rouges/ligne d'état/historique)
+// que imprecision/erreur/gaffe ci-dessous, voir socket.on("finale_stockfish_move").
+const FINALE_VERDICT_LIBELLES = {
+  imprecision: "Imprécision", erreur: "Erreur", gaffe: "Gaffe",
+  gagnant_mais_inutile: "Gagnant mais inutile",
+};
 
 // Repli silencieux si localStorage est indisponible (navigation privée,
 // quota...) : ne doit jamais empêcher l'usage du mode finales (issue #156,
@@ -814,6 +821,9 @@ if (typeof socket !== "undefined") {
     // (jamais pour un coup bon ou déjà le meilleur), et conservé même si la
     // case "Montrer le coup que j'aurais dû jouer" n'est pas cochée tout de
     // suite (elle le lira dès qu'elle sera cochée, onFinaleCoupDuChange).
+    // Issue #161 : à défaut (verdict officiel "bon"), le même affichage sert
+    // aussi au verdict TECHNIQUE "gagnant mais inutile" (data.verdict_technique_finale,
+    // tables Syzygy) — voir le second bloc du if ci-dessous.
     finaleHintUci = null;
     finaleHintSan = null;
     finaleHintIndisponible = false;
@@ -828,6 +838,17 @@ if (typeof socket !== "undefined") {
       finaleMissedBestUci = data.meilleur_coup_avant_uci;
       finaleMissedBestSan = data.meilleur_coup_avant_san;
       finaleMissedBestVerdict = data.verdict_qualite_officiel;
+    } else if (data.verdict_technique_finale) {
+      // Issue #161 : verdict TECHNIQUE (tables Syzygy) — exclusion mutuelle
+      // déjà garantie côté serveur (verdict_technique_finale n'est jamais
+      // transmis non-null si verdict_qualite_officiel n'est pas "bon", voir
+      // app.py on_finale_move) : réutilise exactement le même mécanisme
+      // d'affichage (cases rouges/ligne d'état/historique) que ci-dessus,
+      // seul le coup indiqué change (le plus rapide selon les tables, pas
+      // le meilleur coup Stockfish de la position d'avant).
+      finaleMissedBestUci = data.verdict_technique_finale.coup_plus_rapide_uci;
+      finaleMissedBestSan = data.verdict_technique_finale.coup_plus_rapide_san;
+      finaleMissedBestVerdict = data.verdict_technique_finale.verdict;
     }
     // Issue #160 : trace PERMANENTE dans l'historique (contrairement aux
     // trois variables ci-dessus, qui ne portent que sur ce dernier coup) —
