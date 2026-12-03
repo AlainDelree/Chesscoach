@@ -129,6 +129,88 @@ d'Alain), sans aller-retour serveur.
 `saveEditorPositionAsFinale` — peut alimenter la même bibliothèque via
 `finale_add`, mais ne fait pas partie du jeu normal du mode finales).
 
+## Import PGN (issue #163)
+
+Bouton "Importer un PGN" (`#finale-extra-controls`) : fichier choisi sur
+l'appareil ou texte collé dans `#finale-pgn-import-textarea` (1 Mo max,
+vérifié côté client ET par le serveur — `finale_pgn_import.MAX_TAILLE_OCTETS`),
+jamais un chemin transmis par le client. Lecture avec python-chess
+(`finale_pgn_import.py`, aucune connaissance de data/finales.json/data/demos/ —
+seules les écritures explicites ci-dessous en dérogent). Chaque appel
+serveur (`finale_pgn_import_parse`/`_select`/`_check_depart`/`_save`,
+app.py) RE-transmet le texte PGN complet et REVALIDE tout depuis zéro,
+jamais de confiance dans un résultat d'un appel précédent ni dans l'index
+de partie fourni par le client.
+
+Jusqu'à `finale_pgn_import.MAX_PARTIES` (200) parties sont listées par
+fichier (titre/Event, joueurs, résultat, nombre de coups, validité) —
+une seule importée à la fois (import par lot hors périmètre ; il
+faudrait une boucle côté client sur cette même API, un rapport de fin de
+lot agrégeant succès/erreurs par partie, et vraisemblablement désactiver
+les confirmations interactives au profit d'une politique fixe
+ignorer/écraser/suffixer).
+
+**Validation stricte** : seule la ligne principale est retenue — variantes
+entre parenthèses et commentaires (`{...}`/`;...`) retirés du movetext
+AVANT tout parsing avec python-chess (`_retirer_variantes_et_commentaires`),
+jamais via `game.mainline_moves()`/`game.errors` sur le texte brut : une
+variante contenant elle-même un coup illégal corrompt sinon le suivi de
+position de python-chess pour le reste de la ligne PRINCIPALE (constaté en
+écrivant ce module). FEN de départ (étiquettes `SetUp`/`FEN`, sinon
+position initiale) vérifiée légale (`Board.is_valid()`), puis chaque coup
+de la ligne principale rejoué et vérifié légal depuis cette FEN — tout
+rejet nomme la partie et le numéro du demi-coup fautif, jamais de ligne
+corrigée ni importée à moitié. Un PGN sans coup reste importable comme
+simple position si sa FEN est légale.
+
+**Point de départ** : par défaut la FEN du PGN ; navigable ensuite coup par
+coup (boutons "Coup précédent"/"Coup suivant" + saisie directe du numéro,
+mêmes intitulés que la démonstration) sur l'échiquier partagé `#board`,
+réutilisé en lecture seule pendant l'import (classe CSS
+`finale-pgn-import-preview`, `board.css`) — toutes les FEN intermédiaires
+sont calculées une fois par `finale_pgn_import_select` et navigées
+ensuite côté client sans aller-retour serveur. Chaque changement de
+position/camp redemande au serveur `finale_pgn_import_check_depart` :
+fin de partie immédiate + verdict Syzygy ou, hors de son périmètre (plus
+de 5 pièces ou table absente), estimation Stockfish au seuil
+`config.FINALE_IMPORT_SEUIL_NULLE_CP` (nulle en-dessous, approximation
+grossière assumée — une évaluation proche de 0 peut rester très tactique)
+— avertissement non bloquant affiché sur la ligne de statut si le verdict
+est nulle/perdante pour le camp d'Alain. Cette vérification
+(`app._verifier_position_depart_finale`) est écrite comme fonction
+autonome, sans connaissance du PGN importé ni de "finale"/"mat", pour
+qu'une future "pose de position" (citée par le CHANGELOG de l'issue #161,
+jamais fusionnée à ce jour) la réutilise sans duplication.
+
+**Paramètres** (tous modifiables) : nom (titre du PGN par défaut),
+description (texte neutre mentionnant le titre par défaut), camp d'Alain
+(camp au trait de la position choisie par défaut), liste de destination
+"Finales"/"Mats" (`finale-pgn-import-categorie`, "Finales" par défaut).
+
+**Enregistrement** (`finale_pgn_import_save`) : réutilise `finale_add`
+(`finales.add_finale`) tel quel, AUCUNE nouvelle logique d'écriture dans
+data/finales.json. Trois avertissements non bloquants, chacun AVANT toute
+écriture et nécessitant la confirmation correspondante pour que
+l'enregistrement ait réellement lieu : position nulle/perdante pour Alain
+(ci-dessus), doublon de position dans la MÊME liste (comparaison position
++ trait, compteurs ignorés — `finale_demos.position_cle`, rendue publique
+par cette issue pour éviter une seconde comparaison), démonstration déjà
+associée à cette position (`finale_demos.trouver_pgn_demo` — l'association
+existante, premier fichier par ordre alphabétique, n'est jamais changée).
+
+**Démonstration optionnelle** (case "Utiliser la suite du PGN comme
+démonstration") : si la suite choisie n'est pas vide, écrit un PGN dans
+`config.FINALE_DEMOS_DIR` au même format que celui lu par
+`finale_demos.py` (étiquettes `SetUp`/`FEN` de la position de départ
+CHOISIE, ligne principale seule — `finale_pgn_import.ecrire_pgn_demo`) ;
+suite vide : jamais de fichier écrit. Nom de fichier dérivé et NETTOYÉ du
+nom de l'entrée (jamais le nom fourni tel quel), suffixe numérique en cas
+de collision — jamais d'écrasement d'un fichier existant.
+
+Après un enregistrement réussi : la liste concernée (`finaleList`,
+`populateFinaleSelect()`) est rafraîchie côté client et un message confirme
+nom + liste.
+
 ## Les trois cases d'aide (issue #156)
 
 Panneau `#finale-extra-controls` (templates/index.html), mémorisées entre

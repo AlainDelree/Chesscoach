@@ -137,6 +137,15 @@ SYZYGY_PATH = ENGINES_DIR / "syzygy"
 # complets (6 demi-coups), cf. rapport de clôture de l'issue #161.
 FINALE_SEUIL_GAGNANT_INUTILE_DEMI_COUPS = 6
 
+# Import PGN du mode "Travail de finales" (issue #163, point 4) : en dehors
+# du périmètre des tables Syzygy, l'estimation de l'issue d'une position
+# repose sur l'évaluation Stockfish (centipawns) — en-dessous de ce seuil
+# (valeur absolue, du point de vue du camp d'Alain), la position est
+# considérée comme une estimation de nulle plutôt que gagnante/perdante.
+# Grossier par nature (une évaluation proche de 0 peut rester très tactique) :
+# documenté comme approximation dans docs/contexte/finales.md.
+FINALE_IMPORT_SEUIL_NULLE_CP = 30
+
 LLM_API_KEY = os.environ.get("ANTHROPIC_API_KEY", "")
 
 # Configuration Mistral (issue #112) — clé API et modèle pour le second avis

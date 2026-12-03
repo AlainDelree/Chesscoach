@@ -275,6 +275,14 @@
   display: none;
 }
 
+/* Prévisualisation de l'import PGN (issue #163) : l'échiquier partagé
+   (#board) est réutilisé en LECTURE SEULE pendant la navigation dans la
+   ligne importée — aucun clic ne doit pouvoir être interprété comme un
+   coup dans le mode normalement actif derrière le panneau d'import. */
+#board.finale-pgn-import-preview {
+  pointer-events: none;
+}
+
 /* Case "Indice : coup à jouer" (issue #156, point 2) : bleu, nettement
    distinct des hachures (rouge) et du dernier coup (jaune) ci-dessus. */
 .square.finale-hint-from { background: #50c8f0 !important; }

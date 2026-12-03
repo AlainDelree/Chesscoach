@@ -2149,6 +2149,67 @@
               <button type="button" id="finale-demo-prev-btn" onclick="finaleDemoPrev()" style="display:none;">Coup précédent</button>
               <button type="button" id="finale-demo-next-btn" onclick="finaleDemoNext()" style="display:none;">Coup suivant</button>
             </div>
+            <!-- Import PGN (issue #163) : bouton + petit panneau, repliable
+                 comme le reste de #finale-extra-controls — voir
+                 static/finale_pgn_import.js. Mise en page en colonne (gap),
+                 contrôles pleine largeur : testé utilisable dès ~360px. -->
+            <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap; margin-top:6px;">
+              <button type="button" id="finale-pgn-import-toggle-btn" onclick="toggleFinalePgnImportPanel()">Importer un PGN</button>
+            </div>
+            <div id="finale-pgn-import-panel" style="display:none; flex-direction:column; gap:6px; margin-top:6px; padding:8px; border:1px solid var(--cc-border, #555); border-radius:6px;">
+              <div id="finale-pgn-import-step1" style="display:flex; flex-direction:column; gap:6px;">
+                <input type="file" id="finale-pgn-import-file" accept=".pgn,text/plain" onchange="onFinalePgnImportFileChange(event)">
+                <textarea id="finale-pgn-import-textarea" placeholder="...ou collez un PGN ici" rows="4" style="width:100%; box-sizing:border-box; font-family:monospace; font-size:0.76rem;"></textarea>
+                <button type="button" id="finale-pgn-import-parse-btn" onclick="finalePgnImportParse()">Analyser le PGN</button>
+              </div>
+
+              <div id="finale-pgn-import-step2" style="display:none; flex-direction:column; gap:4px;">
+                <label for="finale-pgn-import-games-select" style="font-size:0.78rem; color:var(--cc-text-muted);">Partie à importer</label>
+                <select id="finale-pgn-import-games-select" class="cc-select" style="width:100%;" onchange="finalePgnImportSelectGame()">
+                  <option value="">— Choisir une partie —</option>
+                </select>
+              </div>
+
+              <div id="finale-pgn-import-step3" style="display:none; flex-direction:column; gap:6px;">
+                <!-- Navigateur de la ligne (point 4 de l'issue) : mêmes
+                     intitulés de boutons que la démonstration, échiquier
+                     partagé (#board) réutilisé en lecture seule pendant
+                     l'import (classe finale-pgn-import-preview, board.css). -->
+                <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
+                  <button type="button" id="finale-pgn-import-prev-btn" onclick="finalePgnImportPrevPly()">Coup précédent</button>
+                  <button type="button" id="finale-pgn-import-next-btn" onclick="finalePgnImportNextPly()">Coup suivant</button>
+                  <label style="font-size:0.78rem;">
+                    Aller au coup
+                    <input type="number" id="finale-pgn-import-ply-input" min="0" style="width:56px;" onchange="finalePgnImportGotoPly()">
+                  </label>
+                </div>
+                <div id="finale-pgn-import-position-status" style="font-size:0.78rem; color:var(--cc-text-muted);"></div>
+
+                <input id="finale-pgn-import-nom" type="text" placeholder="Nom" style="width:100%; box-sizing:border-box;">
+                <input id="finale-pgn-import-description" type="text" placeholder="Description / thème" style="width:100%; box-sizing:border-box;">
+                <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
+                  <label style="font-size:0.78rem;">Camp d'Alain
+                    <select id="finale-pgn-import-camp" class="cc-select" onchange="_finalePgnImportCheckDepart()">
+                      <option value="blancs">Blancs</option>
+                      <option value="noirs">Noirs</option>
+                    </select>
+                  </label>
+                  <label style="font-size:0.78rem;">Liste
+                    <select id="finale-pgn-import-categorie" class="cc-select">
+                      <option value="finale" selected>Finales</option>
+                      <option value="mat">Mats</option>
+                    </select>
+                  </label>
+                </div>
+                <label style="font-size:0.78rem;">
+                  <input type="checkbox" id="finale-pgn-import-use-demo">
+                  Utiliser la suite du PGN comme démonstration
+                </label>
+                <button type="button" id="finale-pgn-import-save-btn" onclick="finalePgnImportSave()">Enregistrer</button>
+              </div>
+
+              <div id="finale-pgn-import-status" style="font-size:0.78rem; color:var(--cc-text-muted);"></div>
+            </div>
             <!-- Issue #156 : trois cases indépendantes et combinables pour
                  régler l'aide reçue, de la moins aidée (tout décoché, sauf
                  hachures par défaut) à la plus aidée. Mémorisées entre
@@ -2529,6 +2590,7 @@
   <script src="{{ url_for('static', filename='pedagogic.js') }}"></script>
   <script src="{{ url_for('static', filename='opening.js') }}"></script>
   <script src="{{ url_for('static', filename='finales.js') }}"></script>
+  <script src="{{ url_for('static', filename='finale_pgn_import.js') }}"></script>
   <script src="{{ url_for('static', filename='editor.js') }}"></script>
   <script src="{{ url_for('static', filename='controls.js') }}"></script>
   <script src="{{ url_for('static', filename='mobile_game.js') }}"></script>

@@ -27,11 +27,14 @@ import config
 logger = logging.getLogger("chesscoach.finale_demos")
 
 
-def _position_cle(board: chess.Board) -> tuple[str, bool]:
+def position_cle(board: chess.Board) -> tuple[str, bool]:
     """Clé de comparaison "position + trait, sans compteurs de coups"
     (issue #162, point 3) : board.board_fen() porte la disposition des
     pièces (ni les compteurs de coups, ni le trait), complétée ici par
-    board.turn."""
+    board.turn. Rendue publique (nom sans "_") par l'issue #163 : l'import
+    PGN du mode finales (finale_pgn_import.py) la réutilise pour détecter
+    qu'un PGN de démonstration existe déjà pour une position de départ
+    choisie, sans dupliquer cette comparaison."""
     return (board.board_fen(), board.turn)
 
 
@@ -54,7 +57,7 @@ def _lire_position_depart(path: Path) -> tuple[str, bool] | None:
     except ValueError as e:
         logger.warning(f"PGN de démonstration : FEN de départ invalide ({path}) : {e}")
         return None
-    return _position_cle(board)
+    return position_cle(board)
 
 
 def trouver_pgn_demo(board_depart: chess.Board) -> Path | None:
@@ -74,7 +77,7 @@ def trouver_pgn_demo(board_depart: chess.Board) -> Path | None:
     if not dossier.is_dir():
         return None
 
-    cible = _position_cle(board_depart)
+    cible = position_cle(board_depart)
     candidats = sorted(
         p for p in dossier.iterdir()
         if p.is_file() and p.suffix.lower() == ".pgn"

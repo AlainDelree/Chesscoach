@@ -27,6 +27,7 @@ import coach_ratings
 import config
 import exercise_history
 import finale_demos
+import finale_pgn_import
 import finales
 import game_facts
 import lichess_puzzles
@@ -4107,6 +4108,312 @@ def on_finale_add(data):
         "id": entry["id"],
         "nom": entry["nom"],
         "finales": [_finale_entry_pour_client(e) for e in entries],
+    })
+
+
+# =============================================================================
+# Import PGN du mode "Travail de finales" (issue #163) — bouton "Importer un
+# PGN" : choix d'un fichier/texte PGN, choix de la partie (si plusieurs),
+# choix du point de départ (navigation sur la ligne), puis enregistrement
+# via finale_add (ci-dessus, inchangé) et, au choix, écriture d'un PGN de
+# démonstration (finale_demos.py, inchangé côté lecture).
+#
+# Aucun chemin n'est JAMAIS fourni par le client : seul le texte PGN brut
+# transmis dans chaque requête (jamais mis en cache côté serveur entre deux
+# événements — revalidé intégralement à chaque appel, y compris à
+# l'enregistrement, pour ne jamais faire confiance à un résultat d'un appel
+# précédent). Rien n'est écrit dans data/finales.json ni data/demos/ avant
+# on_finale_pgn_import_save, et seulement après confirmation explicite de
+# chaque avertissement (position nulle/perdante, doublon, démonstration déjà
+# associée à cette position).
+# =============================================================================
+
+def _finale_pgn_import_taille_trop_grande(pgn: str) -> bool:
+    return len(pgn.encode("utf-8")) > finale_pgn_import.MAX_TAILLE_OCTETS
+
+
+def _finale_pgn_import_charger_partie_validee(data) -> tuple:
+    """Relit et revalide intégralement la partie désignée par
+    data["pgn"]/data["index"] (jamais un résultat mis en cache côté
+    client) — retourne (partie, None) si elle est utilisable, sinon
+    (None, error_dict) prêt à être émis tel quel. N'écrit jamais rien."""
+    pgn = (data or {}).get("pgn") or ""
+    if not pgn.strip():
+        return None, {"error": "vide", "message": "Aucun contenu PGN fourni."}
+    if _finale_pgn_import_taille_trop_grande(pgn):
+        return None, {
+            "error": "trop_gros",
+            "message": (
+                f"Le texte PGN dépasse la taille maximale acceptée "
+                f"({finale_pgn_import.MAX_TAILLE_OCTETS // 1000} Ko)."
+            ),
+        }
+    try:
+        index = int((data or {}).get("index", -1))
+    except (TypeError, ValueError):
+        return None, {"error": "champs_invalides", "message": "Numéro de partie invalide."}
+
+    partie = finale_pgn_import.charger_partie(pgn, index)
+    if partie is None:
+        return None, {"error": "partie_introuvable", "message": "Aucune partie PGN reconnue à cet index."}
+    if not partie.valide:
+        return None, {"error": "partie_invalide", "message": partie.erreur or "Partie invalide."}
+    return partie, None
+
+
+def _verifier_position_depart_finale(board: chess.Board, camp_alain: str) -> dict:
+    """Vérifie une position avant de l'utiliser comme départ d'une entrée de
+    la bibliothèque de finales (issue #163, point 4) : fin de partie
+    immédiate (_game_over_info, inchangé), puis verdict Syzygy ou, hors de
+    son périmètre, estimation Stockfish — DU POINT DE VUE du camp d'Alain.
+
+    Écrite comme fonction autonome plutôt qu'en ligne dans
+    on_finale_pgn_import_check_depart/on_finale_pgn_import_save, pour
+    qu'une éventuelle future "pose de position" (citée par le CHANGELOG de
+    l'issue #161, jamais fusionnée à ce jour) puisse la réutiliser sans
+    duplication — aucune connaissance ici de la liste "finale"/"mat" ni du
+    PGN importé, seulement un board et un camp.
+
+    Retourne {"game_over_info": dict|None, "verdict": "gagnant"|"nulle"|
+    "perdant"|None, "verdict_source": "fin_de_partie"|"syzygy"|"stockfish"|
+    "indisponible", "avertissement": bool} — "avertissement" (non bloquant,
+    laisse l'appelant décider d'exiger une confirmation) est True
+    seulement pour "nulle"/"perdant", jamais pour "gagnant" ou verdict
+    indéterminé (None, Syzygy et Stockfish tous deux indisponibles)."""
+    camp_alain_color = chess.WHITE if camp_alain == "blancs" else chess.BLACK
+    game_over = _game_over_info(board)
+    verdict = None
+    source = "indisponible"
+
+    if game_over is not None:
+        source = "fin_de_partie"
+        if game_over["gagnant"] is None:
+            verdict = "nulle"
+        else:
+            verdict = "gagnant" if game_over["gagnant"] == camp_alain else "perdant"
+    else:
+        dtz = syzygy_tables.probe_dtz(board)
+        if dtz is not None:
+            source = "syzygy"
+            dtz_alain = dtz if board.turn == camp_alain_color else -dtz
+            verdict = "nulle" if dtz_alain == 0 else ("gagnant" if dtz_alain > 0 else "perdant")
+        elif engine_manager:
+            eval_info = engine_manager.evaluate(board, depth=DEPTH_EXERCICE_TEMPS_REEL)
+            if not eval_info.get("indisponible"):
+                source = "stockfish"
+                mate = eval_info.get("mate")
+                cp = eval_info.get("cp")
+                if mate is not None:
+                    valeur_alain = mate if board.turn == camp_alain_color else -mate
+                    verdict = "gagnant" if valeur_alain > 0 else "perdant"
+                elif cp is not None:
+                    valeur_alain = cp if board.turn == camp_alain_color else -cp
+                    if abs(valeur_alain) < config.FINALE_IMPORT_SEUIL_NULLE_CP:
+                        verdict = "nulle"
+                    else:
+                        verdict = "gagnant" if valeur_alain > 0 else "perdant"
+
+    return {
+        "game_over_info": game_over,
+        "verdict": verdict,
+        "verdict_source": source,
+        "avertissement": verdict in ("nulle", "perdant"),
+    }
+
+
+@socketio.on("finale_pgn_import_parse")
+def on_finale_pgn_import_parse(data):
+    """Étape 1 de l'import (point 1/2 de l'issue) : lit jusqu'à
+    finale_pgn_import.MAX_PARTIES parties du texte PGN transmis (jamais un
+    chemin — uniquement data["pgn"]) et renvoie leur liste (titre/joueurs/
+    résultat/nombre de coups/validité), sans jamais rien écrire."""
+    pgn = (data or {}).get("pgn") or ""
+    if not pgn.strip():
+        emit("finale_pgn_import_parse_response", {"error": "vide", "message": "Aucun contenu PGN fourni."})
+        return
+    if _finale_pgn_import_taille_trop_grande(pgn):
+        emit("finale_pgn_import_parse_response", {
+            "error": "trop_gros",
+            "message": (
+                f"Le texte PGN dépasse la taille maximale acceptée "
+                f"({finale_pgn_import.MAX_TAILLE_OCTETS // 1000} Ko)."
+            ),
+        })
+        return
+
+    parties, tronque = finale_pgn_import.lister_parties(pgn)
+    if not parties:
+        emit("finale_pgn_import_parse_response", {
+            "error": "aucune_partie",
+            "message": "Aucune partie PGN reconnue dans le texte fourni.",
+        })
+        return
+    emit("finale_pgn_import_parse_response", {
+        "parties": [p.resume() for p in parties],
+        "tronque": tronque,
+    })
+
+
+@socketio.on("finale_pgn_import_select")
+def on_finale_pgn_import_select(data):
+    """Étape 2 (point 3/4) : détail complet (FEN de départ, ligne principale
+    SAN/UCI, FEN après chaque demi-coup pour la navigation côté client) de
+    la partie choisie, REVALIDÉE intégralement ici (jamais une confiance
+    dans la liste reçue à l'étape précédente)."""
+    partie, erreur = _finale_pgn_import_charger_partie_validee(data)
+    if erreur:
+        emit("finale_pgn_import_select_response", erreur)
+        return
+    emit("finale_pgn_import_select_response", partie.detail())
+
+
+@socketio.on("finale_pgn_import_check_depart")
+def on_finale_pgn_import_check_depart(data):
+    """Étape 3 (point 4) : vérifie la position choisie comme point de
+    départ (demi-coup data["ply"], 0 = position de départ du PGN) — fin de
+    partie immédiate, verdict Syzygy ou estimation Stockfish, avertissement
+    non bloquant pour Alain si elle est nulle/perdante pour son camp
+    (voir _verifier_position_depart_finale). N'écrit jamais rien."""
+    partie, erreur = _finale_pgn_import_charger_partie_validee(data)
+    if erreur:
+        emit("finale_pgn_import_check_depart_response", erreur)
+        return
+
+    try:
+        ply = int((data or {}).get("ply", 0))
+    except (TypeError, ValueError):
+        emit("finale_pgn_import_check_depart_response", {
+            "error": "champs_invalides", "message": "Numéro de coup de départ invalide.",
+        })
+        return
+    board = finale_pgn_import.board_apres(partie, ply)
+    if board is None:
+        emit("finale_pgn_import_check_depart_response", {
+            "error": "champs_invalides", "message": "Numéro de coup de départ hors limites.",
+        })
+        return
+
+    camp_alain = ((data or {}).get("camp_alain") or "").strip()
+    if camp_alain not in ("blancs", "noirs"):
+        emit("finale_pgn_import_check_depart_response", {
+            "error": "champs_invalides", "message": "Camp joué par Alain invalide.",
+        })
+        return
+
+    verif = _verifier_position_depart_finale(board, camp_alain)
+    emit("finale_pgn_import_check_depart_response", {"fen": board.fen(), **verif})
+
+
+@socketio.on("finale_pgn_import_save")
+def on_finale_pgn_import_save(data):
+    """Étape finale (points 5/6/7) : enregistre l'entrée choisie via
+    finales.add_finale (réutilisé tel quel, aucune nouvelle logique
+    d'écriture dans data/finales.json) et, si demandé et que la suite du
+    PGN à partir du point de départ choisi n'est pas vide, écrit un PGN de
+    démonstration (finale_pgn_import.ecrire_pgn_demo).
+
+    Trois avertissements non bloquants mais chacun transmis en PREMIER
+    SANS écrire quoi que ce soit : position nulle/perdante pour Alain,
+    doublon de position dans la même liste, démonstration déjà associée à
+    cette position — chacun nécessite le champ de confirmation
+    correspondant (confirmer_position/confirmer_doublon/
+    confirmer_demo_existante) pour que l'enregistrement ait réellement
+    lieu. Revalide intégralement la partie/le point de départ (jamais de
+    confiance dans un résultat d'un appel précédent)."""
+    partie, erreur = _finale_pgn_import_charger_partie_validee(data)
+    if erreur:
+        emit("finale_pgn_import_save_response", erreur)
+        return
+    data = data or {}
+
+    try:
+        ply = int(data.get("ply", 0))
+    except (TypeError, ValueError):
+        emit("finale_pgn_import_save_response", {
+            "error": "champs_invalides", "message": "Numéro de coup de départ invalide.",
+        })
+        return
+    board = finale_pgn_import.board_apres(partie, ply)
+    if board is None:
+        emit("finale_pgn_import_save_response", {
+            "error": "champs_invalides", "message": "Numéro de coup de départ hors limites.",
+        })
+        return
+
+    camp_alain  = (data.get("camp_alain") or "").strip()
+    nom         = (data.get("nom") or "").strip()
+    description = (data.get("description") or "").strip()
+    categorie   = (data.get("categorie") or "finale").strip()
+    utiliser_comme_demo = bool(data.get("utiliser_comme_demo", False))
+
+    if not nom or camp_alain not in ("blancs", "noirs"):
+        emit("finale_pgn_import_save_response", {
+            "error": "champs_invalides", "message": "Nom ou camp invalide.",
+        })
+        return
+    if categorie not in finales.CATEGORIES:
+        emit("finale_pgn_import_save_response", {
+            "error": "categorie_invalide", "message": "Catégorie invalide.",
+        })
+        return
+
+    fen = board.fen()
+
+    verif = _verifier_position_depart_finale(board, camp_alain)
+    if verif["verdict"] in ("nulle", "perdant") and not data.get("confirmer_position"):
+        adjectif = "nulle" if verif["verdict"] == "nulle" else "perdante"
+        emit("finale_pgn_import_save_response", {
+            "error": "position_nulle_ou_perdante",
+            "message": (
+                f"La position de départ choisie semble {adjectif} pour le "
+                f"camp d'Alain ({verif['verdict_source']}) — enregistrer quand même ?"
+            ),
+            **verif,
+        })
+        return
+
+    doublon = finale_pgn_import.trouver_doublon(fen, categorie, finales.get_finales())
+    if doublon and not data.get("confirmer_doublon"):
+        emit("finale_pgn_import_save_response", {
+            "error": "doublon",
+            "message": (
+                f"Une entrée existe déjà pour cette position dans cette liste "
+                f"({doublon['nom']!r}) — enregistrer quand même ?"
+            ),
+        })
+        return
+
+    suite = finale_pgn_import.suite_moves_san(partie, ply) if utiliser_comme_demo else []
+    if suite:
+        demo_existante = finale_pgn_import.demo_existante_pour(fen)
+        if demo_existante and not data.get("confirmer_demo_existante"):
+            emit("finale_pgn_import_save_response", {
+                "error": "demo_existante",
+                "message": (
+                    f"Un PGN de démonstration existe déjà pour cette position "
+                    f"({demo_existante.name}) — en ajouter un second quand même ?"
+                ),
+            })
+            return
+
+    entry = finales.add_finale(fen, camp_alain, nom, description, categorie=categorie)
+    if not entry:
+        emit("finale_pgn_import_save_response", {
+            "error": "champs_invalides", "message": "FEN, nom ou camp invalide.",
+        })
+        return
+
+    demo_enregistree = None
+    if suite:
+        chemin = finale_pgn_import.ecrire_pgn_demo(nom, fen, suite)
+        demo_enregistree = chemin.name
+
+    emit("finale_pgn_import_save_response", {
+        "id": entry["id"],
+        "nom": entry["nom"],
+        "categorie": categorie,
+        "demo_enregistree": demo_enregistree,
+        "finales": [_finale_entry_pour_client(e) for e in finales.get_finales()],
     })
 
 
