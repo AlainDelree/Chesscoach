@@ -5007,6 +5007,36 @@ def on_finale_hint(data):
     })
 
 
+@socketio.on("finale_revert")
+def on_finale_revert(data):
+    """Retour en arrière généralisé (issue #167, généralise "Reprendre mon
+    coup" de l'issue #13 à N coups) : la reconstruction de la partie (quel
+    coup est défait, historique restant, trait) est ENTIÈREMENT cliente
+    (chess.js rejoue depuis la position de départ de la finale en cours,
+    static/finales.js, _finaleRebuildGameUpTo) — comme on_finale_move
+    ci-dessous, aucun état de plateau n'est tenu côté serveur en jeu normal
+    (hors démonstration, _finale_demo_board), donc rien à tronquer ici.
+
+    Seules les hachures (_finale_restricted_king_squares) dépendent de la
+    position atteinte et doivent être recalculées : ce petit aller-retour
+    réutilise la fonction existante TELLE QUELLE (fen fournie par le
+    client, même principe que finale_hint ci-dessus) plutôt que de
+    dupliquer son calcul d'attaque en JS — chess.js ne distingue pas
+    "case attaquée" (clouages compris, ce que fait is_attacked_by côté
+    python-chess) d'un coup légal généré (qui en tient compte), risque de
+    hachures fausses pour une position posée avec clouage."""
+    fen = (data or {}).get("fen", "")
+    try:
+        board = chess.Board(fen)
+    except Exception:
+        emit("finale_error", {"error": "fen_ou_coup_invalide"})
+        return
+    emit("finale_revert_response", {
+        "fen": fen,
+        "king_restricted_squares": _finale_restricted_king_squares(board, _finale_camp_perdant),
+    })
+
+
 @socketio.on("finale_move")
 def on_finale_move(data):
     """Traite un coup joué par Alain en mode "travail de finales" (issue

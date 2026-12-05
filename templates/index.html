@@ -2140,6 +2140,17 @@
           <div id="finale-extra-controls">
             <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
               <button type="button" id="finale-restart-btn" onclick="restartCurrentFinale()">Recommencer cette finale</button>
+              <!-- "Reculer d'un coup complet" (issue #167) : généralise
+                   "Reprendre mon coup" (bouton partagé, barre "Contrôles du
+                   mode actif") — répétable, revient avant le dernier coup
+                   d'Alain restant dans l'historique, jusqu'à la position de
+                   départ de la finale (jamais avant). Masqué hors mode
+                   finale/en démonstration (où "Coup précédent" fait déjà ce
+                   travail) et grisé sans coup à défaire —
+                   updateFinaleReculerButton(), finales.js. Revenir à un
+                   coup PRÉCIS se fait par clic direct sur ce coup dans
+                   l'historique (board.js, renderHistory). -->
+              <button type="button" id="finale-reculer-complet-btn" onclick="reculerFinaleCoupComplet()" style="display:none;">Reculer d'un coup complet</button>
               <!-- "Modifier la position" (issue #164) : uniquement visible
                    tant qu'une position posée est actuellement active (voir
                    finale_pose.js, _finalePoseOnLaunched) — revient au mode

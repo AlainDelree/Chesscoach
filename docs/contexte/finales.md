@@ -156,10 +156,73 @@ restait grisé toute la ligne et ne se dégrisait qu'au tout dernier coup.
 `_finale_demo_history`/`_finale_demo_cursor`) — un retour en arrière n'a
 plus de sens une fois la démonstration arrêtée.
 
-**Reprise de coup** (issue #13) : `finale-afficher-*` mis à part, le bouton
-partagé "Reprendre mon coup" (`reprendreFinaleCoup`, finales.js) reconstruit
-`finaleGame` depuis `finaleFenAvantCoup` (FEN juste avant le dernier coup
-d'Alain), sans aller-retour serveur.
+**Retour en arrière** (issue #13, généralisé par l'issue #167) : le jeu
+normal (hors démonstration) ne tient AUCUN état de plateau côté serveur —
+chaque coup (`finale_move`) reçoit `fen_avant`/`uci` du client et répond de
+façon purement fonctionnelle (voir `on_finale_move`), donc un retour en
+arrière n'a RIEN à tronquer côté serveur, seulement à reconstruire côté
+client. Trois déclencheurs, tous câblés sur le même cœur
+`_finaleApplyRevert(nbPliesAvant)` (`finales.js`) :
+- Bouton partagé "Reprendre mon coup" (`reprendreFinaleCoup`) : comportement
+  INCHANGÉ, un seul niveau — disponible uniquement juste après le dernier
+  coup d'Alain (`finaleFenAvantCoup` non vidé par une autre action depuis),
+  message "Aucun coup à reprendre" sinon.
+- Bouton "Reculer d'un coup complet" (`finale-reculer-complet-btn`,
+  `reculerFinaleCoupComplet`) : répétable, revient avant le DERNIER coup
+  d'Alain encore présent dans l'historique à chaque clic — remonte donc
+  jusqu'à la position de départ de la finale, jamais avant
+  (`_finaleDernierPlyAlain` renvoie alors `null`, no-op silencieux). Masqué
+  hors mode finale/en démonstration, grisé pendant un calcul ou sans coup à
+  défaire (`updateFinaleReculerButton`).
+- Clic sur un coup d'Alain dans l'historique (`board.js`, `renderHistory`,
+  `_finaleHistoryRevertOnclick` décide quelles cellules sont cliquables —
+  curseur + infobulle "Revenir avant ce coup") : revient juste avant CE
+  coup précis. Jamais pour un coup de l'adversaire (Alain joue toujours en
+  premier dans `finaleGame.history()` — le coup d'ouverture automatique de
+  l'adversaire, s'il y en a un, est déjà intégré par le serveur à la FEN de
+  départ, jamais poussé comme un coup chess.js, voir `on_finale_start`).
+  Cliquer sur le marquage rouge du coup manqué (dans la même cellule)
+  déclenche donc le même retour. Revalidé côté `finales.js`
+  (`finaleRevertFromHistoryClick`) avant d'agir.
+
+`_finaleApplyRevert` reconstruit `finaleGame` par REJEU depuis la position
+de départ réelle (`finaleGame.header().FEN`, posée automatiquement par
+chess.js) jusqu'au nombre de demi-coups visé
+(`_finaleRebuildGameUpTo`) — contrairement à une simple
+`new Chess(fen)`, l'historique chess.js reste cohérent pour la suite de la
+partie (répétitions/pgn). Remet à zéro/tronque tout ce qui dépend de la
+position : indice/coup manqué (`_finaleClearHintEtCoupDu`), trace
+permanente de l'historique conservée uniquement pour les coups restants
+(`finaleMoveAnalysis`, clés > `nbPliesAvant` supprimées), bandeau de fin de
+partie (`hideGameOverBanner` — rouvre une partie terminée, y compris après
+abandon : par construction la position atteinte n'était jamais terminale,
+sinon la partie ne se serait pas poursuivie au-delà). La ligne d'état et la
+détection mat/pat/nulle suivent automatiquement (`updateFinaleStatus` lit
+directement `finaleGame`, reconstruit avec le bon historique). Aucun
+commentaire ni appel au modèle de langage n'est jamais déclenché par un
+retour.
+
+Seules les hachures dépendent de la position et ne sont PAS recalculées
+côté client (risque de clouage côté camp attaquant pour une position posée
+— `is_attacked_by` côté python-chess tient compte des clouages,
+contrairement à un coup légal généré par chess.js) : `_finaleApplyRevert`
+émet `finale_revert` avec la FEN atteinte, le serveur
+(`on_finale_revert`) réutilise `_finale_restricted_king_squares` TEL QUEL
+(même principe sans état que `finale_hint`) et répond par
+`finale_revert_response`, ignoré côté client si la position a déjà changé
+depuis (même garde que `finale_hint_response`). Une réponse
+`finale_stockfish_move` encore en vol au moment d'un retour est elle aussi
+ignorée (`finaleMoveAwaitingFen`, posé à l'émission de `finale_move`, vidé
+par tout retour) plutôt qu'appliquée à une position qui n'existe plus.
+
+Limite connue : si une démonstration a été lancée EN COURS DE PARTIE puis
+arrêtée (`finale_demo_stop`), l'historique rejouable par un retour ne
+remonte qu'à la position de reprise de cette démonstration (devenue la
+nouvelle "position de départ" du point de vue de `finaleGame.header().FEN`)
+— les coups d'Alain antérieurs à la démonstration ne sont plus atteignables
+par "Reculer d'un coup complet"/un clic dans l'historique. Sans effet pour
+une position posée/importée (point de départ = la position posée elle-même,
+comportement normal).
 
 **Éditeur de position** : hors périmètre de cette fiche (voir `editor.js`/
 `saveEditorPositionAsFinale` — peut alimenter la même bibliothèque via

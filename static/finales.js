@@ -53,6 +53,14 @@ let finaleActiveSelectId = "finale-select";
 // data.position_posee.
 let finaleCurrentIsPose = false;
 let finaleFenAvantCoup = null; // FEN juste avant le dernier coup d'Alain (issue #13, "Reprendre mon coup")
+// Issue #167 : FEN depuis laquelle une réponse finale_stockfish_move est
+// attendue — posée juste avant l'émission de finale_move, effacée dès sa
+// réception (normalement) ou par tout retour en arrière (_finaleApplyRevert).
+// Une réponse reçue alors qu'elle est déjà à null ne correspond plus à la
+// position courante (retour en arrière pendant le calcul Stockfish encore en
+// vol) et doit être ignorée — même principe que finaleHintRequestedFen
+// ci-dessous pour l'indice.
+let finaleMoveAwaitingFen = null;
 // Commentaire automatique du coup qui vient d'être joué (issue #105) — voir
 // le commentaire équivalent dans opening.js (_openingCommentPending).
 // Jamais utilisé pour les coups de démonstration (finale_demo_move/
@@ -326,6 +334,7 @@ function abandonFinaleGame() {
   finaleWaiting   = false;
   finaleSelected  = null;
   finaleFenAvantCoup = null;
+  finaleMoveAwaitingFen = null;
   finaleDemoActive = false;
   finaleHintUci = null;
   finaleHintSan = null;
@@ -333,6 +342,7 @@ function abandonFinaleGame() {
   updateFinaleDemoNextButton();
   updateFinaleDemoPrevButton();
   updateFinaleDemoToggleButton();
+  updateFinaleReculerButton();
   const statusEl = document.getElementById("finale-status");
   if (statusEl) statusEl.textContent = "Partie abandonnée — défaite.";
   const opposant = finaleCampAlain === "noirs" ? "blancs" : "noirs";
@@ -438,30 +448,163 @@ function setFinaleInverserCampsDisabled(disabled) {
   if (cb) cb.disabled = disabled;
 }
 
+// ── Issue #167 : généralise "Reprendre mon coup" (un seul niveau,
+// ci-dessous) à un retour vers N'IMPORTE QUEL coup d'Alain de la partie en
+// cours — clic dans l'historique (voir board.js, renderHistory) ou bouton
+// répétable "Reculer d'un coup complet" (reculerFinaleCoupComplet). Jamais
+// de retour vers un coup de l'adversaire : Alain joue toujours en premier
+// dans finaleGame (le coup d'ouverture automatique de l'adversaire, s'il y
+// en a un, est déjà intégré à la FEN de départ par le serveur — voir
+// app.py on_finale_start/_finale_start_position — jamais un coup poussé
+// dans l'historique chess.js), donc les coups d'Alain sont exactement ceux
+// dont la couleur correspond à finaleCampAlain, quel que soit leur rang.
+//
+// Position de départ fixe (jamais de retour avant elle) : finaleGame.header().FEN,
+// posée automatiquement par chess.js dès qu'une instance est construite
+// avec new Chess(fen) sur une position non standard (toujours le cas en
+// mode finales, position posée comprise) — voir le commentaire équivalent
+// sur getActiveModeStartFen (controls.js). Lue ici directement sur
+// finaleGame plutôt que via controls.js pour ne pas dépendre de l'ordre de
+// chargement des scripts/de activeMode.
+function _finaleStartFen() {
+  if (!finaleGame || typeof finaleGame.header !== "function") return null;
+  const h = finaleGame.header();
+  return (h && h.FEN) ? h.FEN : null;
+}
+
+// Reconstruit une INSTANCE chess.js par rejeu depuis la position de départ
+// réelle de la partie jusqu'au nombre de demi-coups indiqué (0 = position de
+// départ) — contrairement à `new Chess(fen)` (ancien comportement de
+// reprendreFinaleCoup, toujours utilisé ailleurs pour une simple FEN sans
+// passé), conserve un historique chess.js correctement rejoué depuis le
+// début, donc une détection de répétition/pgn cohérente pour la suite de la
+// partie.
+function _finaleRebuildGameUpTo(nbPlies) {
+  const startFen = _finaleStartFen();
+  const g = startFen ? new Chess(startFen) : new Chess();
+  const hist = finaleGame.history({ verbose: true });
+  for (let i = 0; i < nbPlies; i++) {
+    const m = hist[i];
+    g.move({ from: m.from, to: m.to, promotion: m.promotion || "q" });
+  }
+  return g;
+}
+
+// Index 1-based (convention _idx de renderHistory/finaleMoveAnalysis) du
+// DERNIER coup d'Alain réellement joué dans finaleGame.history() — null si
+// aucun (position de départ déjà atteinte). Utilisé par "Reprendre mon
+// coup"/"Reculer d'un coup complet" : contrairement à finaleFenAvantCoup
+// (un seul niveau, effacé dès qu'une autre action a lieu), cette recherche
+// fonctionne à tout moment sur l'historique réel, donc de façon répétable.
+function _finaleDernierPlyAlain() {
+  if (!finaleGame) return null;
+  const hist = finaleGame.history({ verbose: true });
+  for (let i = hist.length - 1; i >= 0; i--) {
+    const camp = hist[i].color === "w" ? "blancs" : "noirs";
+    if (camp === finaleCampAlain) return i + 1;
+  }
+  return null;
+}
+
+// Cœur commun à "Reprendre mon coup"/"Reculer d'un coup complet"/clic dans
+// l'historique : reconstruit finaleGame à la position atteinte après
+// EXACTEMENT `nbPliesAvant` demi-coups (donc juste avant le coup d'Alain
+// suivant) et remet à jour tout ce qui dépend de la position (issue #167,
+// point 4) — hachures/indice/coup manqué/trace d'historique/ligne
+// d'état/détection de fin de partie/répétitions et règle des 50 coups, qui
+// redeviennent ceux de la NOUVELLE position plutôt que ceux, périmés, de
+// l'ancienne. Rouvre une partie terminée (mat/pat/nulle/abandon) : par
+// construction, la position atteinte n'était jamais terminale (sinon la
+// partie ne se serait pas poursuivie au-delà). Aucun commentaire ni appel
+// au modèle de langage n'est jamais déclenché ici.
+function _finaleApplyRevert(nbPliesAvant) {
+  if (!finaleActive || finaleWaiting || finaleDemoActive || !finaleGame) return;
+  finaleGame      = _finaleRebuildGameUpTo(nbPliesAvant);
+  finaleGameOver  = false;
+  finaleAbandonne = false;
+  finaleSelected  = null;
+  finaleFenAvantCoup    = null;
+  finaleMoveAwaitingFen = null;
+  // Issue #156 : position périmée — l'indice et le coup manqué ne
+  // s'appliquent plus à l'ancienne position.
+  _finaleClearHintEtCoupDu();
+  // Issue #160 : trace permanente de l'historique — conservée UNIQUEMENT
+  // pour les coups qui restent après ce retour (index <= nbPliesAvant),
+  // retirée pour tous les coups désormais défaits.
+  Object.keys(finaleMoveAnalysis).forEach((k) => {
+    if (Number(k) > nbPliesAvant) delete finaleMoveAnalysis[k];
+  });
+  hideGameOverBanner();
+  renderFinaleBoard();
+  updateFinaleStatus();
+  updateFinaleReculerButton();
+  _finaleMaybeRequestHint();
+  // Les hachures dépendent de la position atteinte (cases attaquées par le
+  // camp qui n'a que son roi — jamais mises en cache côté client) : seul
+  // appel réseau de ce retour, aucune IA, réutilise _finale_restricted_king_squares
+  // tel quel côté serveur (voir app.py on_finale_revert). Ignoré à la
+  // réception si la position a déjà changé depuis (finale_revert_response).
+  socket.emit("finale_revert", { fen: finaleGame.fen() });
+  // Issue #65 point 5 : la partie redevient en cours — réactive "Demander
+  // l'avis du coach".
+  if (typeof updateSharedControlBar === "function") updateSharedControlBar();
+  if (typeof placeFinaleStartButtonsForViewport === "function") placeFinaleStartButtonsForViewport();
+}
+
+// "Reprendre mon coup" (issue #13, comportement INCHANGÉ par l'issue #167) :
+// un seul niveau, disponible uniquement juste après le dernier coup d'Alain
+// (finaleFenAvantCoup non vidé par une autre action depuis) — message
+// explicite "Aucun coup à reprendre" sinon, contrairement à "Reculer d'un
+// coup complet" ci-dessous qui reste silencieusement sans effet une fois la
+// position de départ atteinte.
 function reprendreFinaleCoup() {
   const statusEl = document.getElementById("finale-status");
   if (!finaleActive || finaleWaiting || !finaleFenAvantCoup) {
     if (statusEl && finaleActive && !finaleWaiting) statusEl.textContent = "Aucun coup à reprendre.";
     return;
   }
-  finaleGame     = new Chess(finaleFenAvantCoup);
-  finaleGameOver = false;
-  finaleSelected = null;
-  finaleFenAvantCoup = null;
-  // Issue #156 : position périmée (on revient avant le dernier coup) —
-  // l'indice et le coup manqué ne s'appliquent plus à l'ancienne position.
-  _finaleClearHintEtCoupDu();
-  // Issue #160 : finaleGame est reconstruit depuis une simple FEN (aucun
-  // historique chess.js) — toute trace précédente référencerait des index
-  // de coups qui n'existent plus, "la ligne du coup repris est retirée".
-  _finaleResetMoveAnalysis();
-  hideGameOverBanner();
-  renderFinaleBoard();
-  updateFinaleStatus();
-  _finaleMaybeRequestHint();
-  // Issue #65 point 5 : la partie redevient en cours — réactive "Demander
-  // l'avis du coach".
-  if (typeof updateSharedControlBar === "function") updateSharedControlBar();
+  const dernierPlyAlain = _finaleDernierPlyAlain();
+  if (dernierPlyAlain === null) return;
+  _finaleApplyRevert(dernierPlyAlain - 1);
+}
+
+// "Reculer d'un coup complet" (issue #167) : à la différence du bouton
+// ci-dessus, répétable — chaque clic revient avant le DERNIER coup d'Alain
+// restant dans l'historique, donc, appuyé plusieurs fois, remonte jusqu'à la
+// position de départ (_finaleDernierPlyAlain renvoie alors null, no-op).
+function reculerFinaleCoupComplet() {
+  if (!finaleActive || finaleWaiting || finaleDemoActive || !finaleGame) return;
+  const dernierPlyAlain = _finaleDernierPlyAlain();
+  if (dernierPlyAlain === null) return;
+  _finaleApplyRevert(dernierPlyAlain - 1);
+}
+
+// Clic sur un coup d'Alain dans l'historique des coups (board.js,
+// renderHistory, _finaleHistoryRevertOnclick décide côté affichage quelles
+// cellules sont cliquables) — revient à la position juste avant CE coup,
+// `ply` étant son index 1-based dans finaleGame.history(). Revalidé ici
+// (jamais confiance dans l'attribut onclick déjà filtré côté affichage) :
+// aucun effet si ce ply n'est pas un coup d'Alain ou n'existe plus.
+function finaleRevertFromHistoryClick(ply) {
+  if (!finaleActive || finaleWaiting || finaleDemoActive || !finaleGame) return;
+  const hist = finaleGame.history({ verbose: true });
+  const mv = hist[ply - 1];
+  if (!mv) return;
+  const camp = mv.color === "w" ? "blancs" : "noirs";
+  if (camp !== finaleCampAlain) return;
+  _finaleApplyRevert(ply - 1);
+}
+
+// Bouton "Reculer d'un coup complet" (templates/index.html) : visible
+// uniquement en mode finale hors démonstration (où "Coup précédent" fait
+// déjà ce travail), grisé tant qu'un calcul est en cours ou qu'aucun coup
+// d'Alain ne reste dans l'historique — jamais grisé par la fin de partie
+// (un retour doit pouvoir la rouvrir, issue #167 point 4).
+function updateFinaleReculerButton() {
+  const btn = document.getElementById("finale-reculer-complet-btn");
+  if (!btn) return;
+  btn.style.display = (finaleActive && !finaleDemoActive) ? "" : "none";
+  btn.disabled = finaleWaiting || _finaleDernierPlyAlain() === null;
 }
 
 // Complément de contexte pour le chat libre du coach (issue #29,
@@ -577,6 +720,7 @@ function loadSelectedFinale(id) {
   finaleGameOver = false;
   finaleAbandonne = false;
   finaleFenAvantCoup = null;
+  finaleMoveAwaitingFen = null;
   finaleDemoActive = false;
   _finaleClearHintEtCoupDu();
   // Issue #160 : nouvelle finale/mat choisi — l'historique affiché va
@@ -585,6 +729,7 @@ function loadSelectedFinale(id) {
   updateFinaleDemoNextButton();
   updateFinaleDemoPrevButton();
   updateFinaleDemoToggleButton();
+  updateFinaleReculerButton();
   setFinaleInverserCampsDisabled(false);
   const statusEl = document.getElementById("finale-status");
   if (statusEl) statusEl.textContent = "Chargement de la position...";
@@ -631,6 +776,7 @@ function startFinaleDemo() {
   finaleGameOver = false;
   finaleAbandonne = false;
   finaleFenAvantCoup = null;
+  finaleMoveAwaitingFen = null;
   finaleDemoActive = true;
   finaleDemoCoupsJoues = 0;
   finaleDemoSourceMessage = null; // (issue #162) reçu dans finale_demo_started
@@ -638,6 +784,7 @@ function startFinaleDemo() {
   updateFinaleDemoNextButton();
   updateFinaleDemoPrevButton();
   updateFinaleDemoToggleButton();
+  updateFinaleReculerButton();
   if (statusEl) statusEl.textContent = "Chargement de la démonstration...";
   // Issue #36 : si une partie est déjà chargée pour cette finale (finaleGame
   // porte la position atteinte après d'éventuels coups joués par Alain et/ou
@@ -683,11 +830,13 @@ function stopFinaleDemo() {
   finaleWaiting = true;
   finaleDemoActive = false;
   finaleFenAvantCoup = null;
+  finaleMoveAwaitingFen = null;
   finaleDemoSourceMessage = null; // (issue #162) périmé dès l'arrêt de la démonstration
   _finaleClearHintEtCoupDu();
   updateFinaleDemoNextButton();
   updateFinaleDemoPrevButton();
   updateFinaleDemoToggleButton();
+  updateFinaleReculerButton();
   updateFinaleStatus();
   socket.emit("finale_demo_stop", {});
 }
@@ -832,8 +981,14 @@ function onFinaleBoardClick(e) {
   renderFinaleBoard(move.from, move.to);
   finaleWaiting = true;
   finaleFenAvantCoup = fenAvant;
+  // Issue #167 : réponse attendue pour CETTE position — permet à
+  // socket.on("finale_stockfish_move") d'ignorer une réponse arrivée alors
+  // qu'un retour en arrière a eu lieu entre-temps (annulant ce coup avant
+  // même que Stockfish n'ait répondu).
+  finaleMoveAwaitingFen = fenAvant;
   setFinaleInverserCampsDisabled(true);
   updateFinaleStatus();
+  updateFinaleReculerButton();
   // Masqué dans le chat sur mobile (issue #69 point 3) — purement présentationnel,
   // cf. commentaire de _coachRenderBubble (board.js).
   _coachRenderBubble("user", `Travail de finales — je joue ${move.san}`, false, "coach-bubble-auto-move");
@@ -861,6 +1016,8 @@ if (typeof socket !== "undefined") {
     finaleGameOver  = false;
     finaleAbandonne = false;
     finaleDemoActive = false;
+    finaleFenAvantCoup = null;
+    finaleMoveAwaitingFen = null;
     _finaleCommentPending = false;
     if (_finaleCommentWait) { _finaleCommentWait.finish(); _finaleCommentWait = null; }
     finaleCampAlain = data.camp_alain === "noirs" ? "noirs" : "blancs";
@@ -898,6 +1055,7 @@ if (typeof socket !== "undefined") {
     updateFinaleDemoNextButton();
     updateFinaleDemoPrevButton();
     updateFinaleDemoToggleButton();
+    updateFinaleReculerButton();
     setActiveMode("finale");
 
     const descEl = document.getElementById("finale-description");
@@ -967,6 +1125,7 @@ if (typeof socket !== "undefined") {
     updateFinaleDemoNextButton();
     updateFinaleDemoPrevButton();
     updateFinaleDemoToggleButton();
+    updateFinaleReculerButton();
     setActiveMode("finale");
 
     const descEl = document.getElementById("finale-description");
@@ -993,6 +1152,13 @@ if (typeof socket !== "undefined") {
     const commentPending = _finaleCommentPending;
     _finaleCommentPending = false;
     if (!finaleActive || !finaleGame || !data) return;
+    // Issue #167 : un retour en arrière a eu lieu alors que ce calcul
+    // Stockfish était encore en vol (le coup qu'il concernait est désormais
+    // annulé) — finaleMoveAwaitingFen a été vidé par _finaleApplyRevert, donc
+    // cette réponse ne correspond plus à la position courante et doit être
+    // ignorée, même principe que finaleHintRequestedFen pour l'indice.
+    if (finaleMoveAwaitingFen === null) return;
+    finaleMoveAwaitingFen = null;
 
     finaleKingRestrictedSquares = data.king_restricted_squares || [];
     // Issue #156, point 3 : meilleur coup de la position D'AVANT le coup
@@ -1061,10 +1227,12 @@ if (typeof socket !== "undefined") {
       const statusEl = document.getElementById("finale-status");
       if (statusEl) statusEl.textContent = (data.game_over_info && data.game_over_info.message) || "Partie terminée.";
       showGameOverBanner(data.game_over_info, finaleCampAlain);
+      updateFinaleReculerButton();
       if (typeof updateSharedControlBar === "function") updateSharedControlBar();
       return;
     }
     updateFinaleStatus();
+    updateFinaleReculerButton();
     _finaleMaybeRequestHint();
     // Indicateur + délai maximal pour le commentaire automatique (issue
     // #105) — voir le commentaire équivalent dans opening.js.
@@ -1180,6 +1348,7 @@ if (typeof socket !== "undefined") {
     updateFinaleDemoNextButton();
     updateFinaleDemoPrevButton();
     updateFinaleDemoToggleButton();
+    updateFinaleReculerButton();
 
     finaleKingRestrictedSquares = data.king_restricted_squares || [];
     if (data.uci) {
@@ -1200,10 +1369,12 @@ if (typeof socket !== "undefined") {
       const statusEl = document.getElementById("finale-status");
       if (statusEl) statusEl.textContent = (data.game_over_info && data.game_over_info.message) || "Partie terminée.";
       showGameOverBanner(data.game_over_info, finaleCampAlain);
+      updateFinaleReculerButton();
       if (typeof updateSharedControlBar === "function") updateSharedControlBar();
       return;
     }
     updateFinaleStatus();
+    updateFinaleReculerButton();
     _finaleMaybeRequestHint();
   });
 
@@ -1226,6 +1397,19 @@ if (typeof socket !== "undefined") {
     }
     renderFinaleBoard();
     updateFinaleStatus();
+  });
+
+  // Issue #167 : réponse à finale_revert — hachures recalculées pour la
+  // position atteinte par le retour en arrière (_finale_restricted_king_squares,
+  // app.py on_finale_revert, jamais mises en cache côté client). Ignorée si
+  // la position a déjà changé entre-temps (nouveau retour, ou coup rejoué
+  // depuis la position reconstruite), même principe que finale_hint_response
+  // ci-dessus.
+  socket.on("finale_revert_response", (data) => {
+    if (!finaleActive || !finaleGame || !data) return;
+    if (data.fen !== finaleGame.fen()) return;
+    finaleKingRestrictedSquares = data.king_restricted_squares || [];
+    renderFinaleBoard();
   });
 
   socket.on("finale_comment", (data) => {

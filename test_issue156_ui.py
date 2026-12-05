@@ -153,10 +153,18 @@ def test_js_hint_mecanisme():
         return False
     print("  ✓ L'indice/le coup manqué sont invalidés dès le coup d'Alain")
 
-    # Invalidation sur "Reprendre mon coup" / "Recommencer".
+    # Invalidation sur "Reprendre mon coup" / "Recommencer". Depuis l'issue
+    # #167, reprendreFinaleCoup délègue sa reconstruction à _finaleApplyRevert
+    # (cœur commun partagé avec "Reculer d'un coup complet"/le clic dans
+    # l'historique) — l'invalidation elle-même est donc vérifiée dans ce
+    # cœur commun, pas directement dans reprendreFinaleCoup.
     reprendre_fn = _extract_block(js, "function reprendreFinaleCoup", ["function "])
-    if reprendre_fn is None or "_finaleClearHintEtCoupDu()" not in reprendre_fn:
-        print("  ✗ reprendreFinaleCoup n'invalide pas l'indice/le coup manqué")
+    if reprendre_fn is None or "_finaleApplyRevert(" not in reprendre_fn:
+        print("  ✗ reprendreFinaleCoup ne délègue plus à _finaleApplyRevert")
+        return False
+    apply_revert_fn = _extract_block(js, "function _finaleApplyRevert", ["function "])
+    if apply_revert_fn is None or "_finaleClearHintEtCoupDu()" not in apply_revert_fn:
+        print("  ✗ _finaleApplyRevert n'invalide pas l'indice/le coup manqué")
         return False
     load_fn = _extract_block(js, "function loadSelectedFinale", ["function startFinaleDemo"])
     if load_fn is None or "_finaleClearHintEtCoupDu()" not in load_fn:

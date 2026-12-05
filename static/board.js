@@ -437,6 +437,28 @@ function _finaleMissedBestHistorySpan(m) {
   return ` <span style="color:#e53935;" title="${libelle} : le meilleur coup était ${m.missedBest.bestSan}">(${m.missedBest.bestSan})</span>`;
 }
 
+// Issue #167 : clic sur un coup d'Alain dans l'historique, en mode "Travail
+// de finales" uniquement et hors démonstration (où "Coup précédent" fait
+// déjà ce travail) — revient à la position juste avant CE coup
+// (finaleRevertFromHistoryClick, finales.js). Retourne l'appel JS à placer
+// dans l'attribut onclick de la cellule, ou "" si le coup n'est pas
+// cliquable (coup de l'adversaire, calcul Stockfish en cours, mode/case
+// absents) — le clic sur le marquage rouge du coup manqué
+// (_finaleMissedBestHistorySpan ci-dessus, affiché DANS la même cellule)
+// déclenche donc le même retour, sans câblage séparé. Revalidé côté
+// finales.js (jamais confiance dans ce qui a décidé l'affichage ici).
+function _finaleHistoryRevertOnclick(m) {
+  if (!m) return "";
+  if (typeof activeMode === "undefined" || activeMode !== "finale") return "";
+  if (typeof finaleActive === "undefined" || !finaleActive) return "";
+  if (typeof finaleDemoActive !== "undefined" && finaleDemoActive) return "";
+  if (typeof finaleWaiting !== "undefined" && finaleWaiting) return "";
+  if (typeof finaleCampAlain === "undefined") return "";
+  const camp = m.color === "white" ? "blancs" : "noirs";
+  if (camp !== finaleCampAlain) return "";
+  return `finaleRevertFromHistoryClick(${m._idx})`;
+}
+
 function renderHistory(activeIdx) {
   const histEl = document.getElementById("historique");
   if (!histEl) return;
@@ -477,11 +499,21 @@ function renderHistory(activeIdx) {
         const activeB = activeIdx === idxB ? "font-weight:bold;" : "";
         const colorW  = activeIdx === idxW ? "#e94560" : qualiteColor(mw ? mw.qualite : "bon");
         const colorB  = activeIdx === idxB ? "#e94560" : qualiteColor(mb ? mb.qualite : "bon");
+        // Issue #167 : en mode "Travail de finales" (hors démonstration),
+        // un coup d'Alain reste cliquable même en mode interactif (liveMode)
+        // — revient avant ce coup plutôt que de naviguer en lecture seule
+        // (reviewGoTo, réservé à la revue PGN ci-dessous).
+        const revertW = _finaleHistoryRevertOnclick(mw);
+        const revertB = _finaleHistoryRevertOnclick(mb);
         const attrsW  = liveMode
-          ? `style="padding:2px 4px;color:${colorW};${activeW}"`
+          ? (revertW
+              ? `style="padding:2px 4px;cursor:pointer;color:${colorW};${activeW}" title="Revenir avant ce coup" onclick="${revertW}"`
+              : `style="padding:2px 4px;color:${colorW};${activeW}"`)
           : `style="padding:2px 4px;cursor:pointer;color:${colorW};${activeW}" onclick="reviewGoTo(${idxW})"`;
         const attrsB  = liveMode
-          ? `style="padding:2px 4px;color:${colorB};${activeB}"`
+          ? (revertB
+              ? `style="padding:2px 4px;cursor:pointer;color:${colorB};${activeB}" title="Revenir avant ce coup" onclick="${revertB}"`
+              : `style="padding:2px 4px;color:${colorB};${activeB}"`)
           : `style="padding:2px 4px;cursor:pointer;color:${colorB};${activeB}" onclick="reviewGoTo(${idxB})"`;
         html += `<tr>`;
         html += mw ? `<td ${attrsW}>${i+1}. ${mw.san}${qualiteSymbole(mw.qualite)}${_finaleMissedBestHistorySpan(mw)}</td>` : `<td></td>`;
