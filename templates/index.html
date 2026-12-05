@@ -1782,6 +1782,21 @@
             <button type="button" id="finale-statement-more-btn" class="finale-statement-more-btn" onclick="toggleFinaleStatementDesc()" style="display:none;">Lire la suite</button>
           </div>
         </div>
+        <!-- Commentaire du PGN de démonstration (issue #169) : "pourquoi"
+             du coup commenté par Alain dans le fichier PGN, entre accolades
+             — texte fixe du programme, jamais via le coach/le LLM (voir
+             app.py _finale_demo_comment_info, docs/contexte/finales.md).
+             Même emplacement que #finale-statement ci-dessus (DANS
+             #board-sticky-wrap, à côté du plateau), taille de lecture
+             normale. Rempli/vidé par _finaleUpdateDemoComment() (finales.js)
+             — jamais inséré en HTML (textContent uniquement, point 3 de
+             l'issue : un commentaire ne doit jamais pouvoir être interprété
+             comme du balisage). Masqué hors démonstration et tant qu'aucun
+             commentaire n'est à afficher pour la position courante. -->
+        <div id="finale-demo-comment" class="finale-demo-comment" style="display:none;">
+          <span id="finale-demo-comment-coup" class="finale-demo-comment-coup"></span>
+          <span id="finale-demo-comment-texte" class="finale-demo-comment-texte"></span>
+        </div>
         <!-- Issue #69 point 4 : barre Stop/"Revenir à la partie" pour la
              lecture d'une ligne du tableau "Lignes du coach" des modes de
              partie/revue — remplie par _updateBoardLinesCommandBar()

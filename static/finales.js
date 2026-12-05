@@ -99,6 +99,18 @@ let finaleDemoSourceMessage = null;
 let finaleDemoLignes = [];
 let finaleDemoLigneChoisie = null;
 let finaleDemoBaseFen = null;
+// Commentaire du PGN de démonstration (issue #169) : texte du "pourquoi" du
+// coup commenté par Alain dans le fichier, reçu dans finale_demo_started
+// (commentaire d'introduction)/finale_demo_move/finale_demo_prev_done
+// (commentaire du coup atteint), champ "commentaire_info" — {commentaire,
+// coup} ou null (coup == null pour le commentaire d'introduction, sans coup
+// associé). null : la zone (#finale-demo-comment) se vide — choix le plus
+// simple retenu pour un coup sans commentaire (voir docs/contexte/
+// finales.md), pas d'estompage du dernier commentaire affiché. Vidée aussi
+// à l'arrêt de la démonstration/au chargement d'une nouvelle finale (hors
+// démonstration, sans effet).
+let finaleDemoCommentaire = null;
+let finaleDemoCommentaireCoup = null;
 
 // ── Issue #156 : trois cases "Hachures" / "Indice : coup à jouer" /
 // "Montrer le coup que j'aurais dû jouer" ───────────────────────────────────
@@ -792,6 +804,7 @@ function startFinaleDemo() {
   finaleDemoActive = true;
   finaleDemoCoupsJoues = 0;
   finaleDemoSourceMessage = null; // (issue #162) reçu dans finale_demo_started
+  _finaleUpdateDemoComment(null); // (issue #169) relance : zone vidée jusqu'à finale_demo_started
   _finaleClearHintEtCoupDu();
   updateFinaleDemoNextButton();
   updateFinaleDemoPrevButton();
@@ -866,6 +879,7 @@ function stopFinaleDemo() {
   finaleFenAvantCoup = null;
   finaleMoveAwaitingFen = null;
   finaleDemoSourceMessage = null; // (issue #162) périmé dès l'arrêt de la démonstration
+  _finaleUpdateDemoComment(null); // (issue #169) arrêt de la démonstration : zone vidée
   _finaleClearHintEtCoupDu();
   updateFinaleDemoNextButton();
   updateFinaleDemoPrevButton();
@@ -1023,6 +1037,34 @@ function toggleFinaleStatementDesc() {
   _finaleRenderStatementDesc();
 }
 
+// ── Commentaire du PGN de démonstration (issue #169) ────────────────────
+// `info` est le champ "commentaire_info" reçu de finale_demo_started/
+// finale_demo_move/finale_demo_prev_done : {commentaire, coup} (coup peut
+// être null, cas du commentaire d'introduction) ou null (rien à afficher
+// pour la position courante — la zone se vide, voir finaleDemoCommentaire
+// ci-dessus pour le choix retenu).
+function _finaleUpdateDemoComment(info) {
+  finaleDemoCommentaire = (info && info.commentaire) || null;
+  finaleDemoCommentaireCoup = (info && info.coup) || null;
+  _finaleRenderDemoComment();
+}
+
+// Texte inséré en texte brut (textContent) UNIQUEMENT (point 3 de l'issue) :
+// un commentaire contenant du balisage HTML ne doit jamais être interprété.
+function _finaleRenderDemoComment() {
+  const wrap = document.getElementById("finale-demo-comment");
+  if (!wrap) return;
+  if (!finaleDemoCommentaire) {
+    wrap.style.display = "none";
+    return;
+  }
+  const coupEl = document.getElementById("finale-demo-comment-coup");
+  const texteEl = document.getElementById("finale-demo-comment-texte");
+  if (coupEl) coupEl.textContent = finaleDemoCommentaireCoup || "";
+  if (texteEl) texteEl.textContent = finaleDemoCommentaire;
+  wrap.style.display = "block";
+}
+
 // Trait courant (camp qui doit jouer) — changeant à chaque coup,
 // contrairement au nom/à la description : mis à jour depuis
 // updateFinaleStatus() (déjà appelée après chaque coup/retour/démonstration,
@@ -1161,6 +1203,7 @@ if (typeof socket !== "undefined") {
       }
     }
     if (typeof _finalePoseOnLaunched === "function") _finalePoseOnLaunched(finaleCurrentIsPose);
+    _finaleUpdateDemoComment(null); // (issue #169) nouvelle finale/mat : zone vidée
     _finaleClearHintEtCoupDu();
     // Issue #160 : nouvelle finale — finaleGame est toujours reconstruit
     // ci-dessus (new Chess(data.fen)), aucun coup de la trace précédente
@@ -1242,6 +1285,7 @@ if (typeof socket !== "undefined") {
     finaleDemoLignes = data.lignes_demo || finaleDemoLignes;
     if (data.ligne_demo_fichier) finaleDemoLigneChoisie = data.ligne_demo_fichier;
     _finalePopulateDemoLigneSelect();
+    _finaleUpdateDemoComment(data.commentaire_info); // (issue #169) commentaire d'introduction, dès le démarrage
     _finaleClearHintEtCoupDu();
     updateFinaleDemoNextButton();
     updateFinaleDemoPrevButton();
@@ -1379,6 +1423,7 @@ if (typeof socket !== "undefined") {
 
     finaleKingRestrictedSquares = data.king_restricted_squares || [];
     if (typeof data.coups_joues === "number") finaleDemoCoupsJoues = data.coups_joues;
+    _finaleUpdateDemoComment(data.commentaire_info); // (issue #169) commentaire du coup joué (ou vide)
     if (data.uci) {
       const move = finaleGame.move({
         from: data.uci.slice(0, 2),
@@ -1435,6 +1480,7 @@ if (typeof socket !== "undefined") {
     hideGameOverBanner();
     if (typeof data.coups_joues === "number") finaleDemoCoupsJoues = data.coups_joues;
     finaleKingRestrictedSquares = data.king_restricted_squares || [];
+    _finaleUpdateDemoComment(data.commentaire_info); // (issue #169) cohérent avec la position affichée
 
     let lastFrom = null, lastTo = null;
     if (data.uci) {
@@ -1459,6 +1505,7 @@ if (typeof socket !== "undefined") {
     // position atteinte (voir app.py on_finale_demo_stop).
     finaleDemoActive = false;
     finaleDemoBaseFen = null;
+    _finaleUpdateDemoComment(null); // (issue #169) démonstration arrêtée : zone vidée
     // Issue #166 : la position de jeu normale reprend peut-être plus loin
     // que la position de départ de la démonstration (coup de l'adversaire
     // automatique ci-dessous) — la liste de lignes est donc réévaluée pour

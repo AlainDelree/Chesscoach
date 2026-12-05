@@ -65,6 +65,17 @@ class PartieImportee:
     sans: list[str] = field(default_factory=list)   # ligne principale en SAN depuis fen_depart
     ucis: list[str] = field(default_factory=list)   # mêmes coups en UCI
     fens: list[str] = field(default_factory=list)   # fens[0] = fen_depart, fens[i] = position après le i-ème coup
+    # Issue #169, point 5 : commentaires PGN de la ligne principale, déjà
+    # nettoyés (finale_demos.nettoyer_commentaire) — commentaire_intro est
+    # celui placé avant le premier coup du FICHIER ENTIER (valable seulement
+    # si la démonstration enregistrée démarre au tout premier coup, ply=0 —
+    # voir suite_commentaires/on_finale_pgn_import_save) ; commentaires[i]
+    # est celui du (i+1)-ème coup (après ce coup), même index que sans/ucis.
+    # Jamais affichés pendant la navigation de l'import lui-même (hors
+    # périmètre de l'issue) — lus seulement au moment d'écrire le PGN de
+    # démonstration.
+    commentaire_intro: str | None = None
+    commentaires: list[str | None] = field(default_factory=list)
 
     def resume(self) -> dict:
         """Forme légère (sans sans/ucis/fens) pour la liste des parties."""
@@ -179,6 +190,98 @@ def _retirer_variantes_et_commentaires(mouvements: str) -> str:
     return "".join(resultat)
 
 
+def _retirer_variantes_garder_commentaires_mainline(mouvements: str) -> str:
+    """Comme _retirer_variantes_et_commentaires ci-dessus (variantes entre
+    parenthèses et commentaires ";jusqu'à fin de ligne" retirés, même suivi
+    de profondeur), mais CONSERVE les commentaires entre accolades de la
+    ligne PRINCIPALE (profondeur_parenthese == 0) — utilisée UNIQUEMENT pour
+    extraire les commentaires (issue #169, point 5, _extraire_commentaires_
+    mainline ci-dessous), jamais pour la validation des coups (qui continue
+    de passer par _retirer_variantes_et_commentaires, inchangée : aucun
+    risque qu'un commentaire conservé ici perturbe la légalité d'une
+    ligne — chess.pgn.read_game les ignore déjà pour mainline_moves())."""
+    resultat = []
+    profondeur_parenthese = 0
+    profondeur_accolade = 0
+    en_commentaire_ligne = False
+    for ch in mouvements:
+        if en_commentaire_ligne:
+            if ch == "\n":
+                en_commentaire_ligne = False
+                resultat.append(ch)
+            continue
+        if ch == "{":
+            profondeur_accolade += 1
+            if profondeur_parenthese == 0:
+                resultat.append(ch)
+            continue
+        if ch == "}":
+            if profondeur_accolade > 0:
+                profondeur_accolade -= 1
+            if profondeur_parenthese == 0:
+                resultat.append(ch)
+            continue
+        if profondeur_accolade > 0:
+            if profondeur_parenthese == 0:
+                resultat.append(ch)
+            continue
+        if ch == "(":
+            profondeur_parenthese += 1
+            continue
+        if ch == ")":
+            if profondeur_parenthese > 0:
+                profondeur_parenthese -= 1
+            continue
+        if profondeur_parenthese > 0:
+            continue
+        if ch == ";":
+            en_commentaire_ligne = True
+            continue
+        resultat.append(ch)
+    return "".join(resultat)
+
+
+def _extraire_commentaires_mainline(texte_brut: str, nb_coups: int) -> tuple[str | None, list[str | None]]:
+    """Commentaires de la ligne principale du texte PGN brut D'UNE SEULE
+    partie (issue #169, point 5) — même principe que
+    finale_demos.charger_commentaires_demo, mais depuis un texte déjà en
+    mémoire plutôt qu'un fichier : sépare étiquettes/movetext (même
+    convention que _assainir_partie), nettoie le movetext avec
+    _retirer_variantes_garder_commentaires_mainline (variantes retirées,
+    commentaires de la ligne principale conservés), puis relit ce texte
+    nettoyé avec chess.pgn.read_game et parcourt UNIQUEMENT la première
+    variante à chaque nœud (jamais une variante). `nb_coups` doit être le
+    nombre de coups de la ligne principale déjà validée (moves) — la liste
+    de commentaires est toujours de cette longueur (tronquée ou complétée
+    par None), jamais plus ni moins.
+
+    Chaque commentaire passe par finale_demos.nettoyer_commentaire (balises
+    techniques retirées, longueur limitée, None si vide après nettoyage).
+    (None, [None] * nb_coups) si ce second parsing échoue — cas limite,
+    jamais un plantage (le texte original a déjà réussi à être parsé une
+    première fois par l'appelant à ce stade)."""
+    separateur = texte_brut.find("\n\n")
+    if separateur == -1:
+        entetes, mouvements = texte_brut, ""
+    else:
+        entetes, mouvements = texte_brut[:separateur], texte_brut[separateur + 2:]
+    texte_nettoye = entetes + "\n\n" + _retirer_variantes_garder_commentaires_mainline(mouvements)
+
+    game = _lire_sans_erreur(io.StringIO(texte_nettoye))
+    if game is None:
+        return None, [None] * nb_coups
+
+    intro = finale_demos.nettoyer_commentaire(game.comment)
+    commentaires: list[str | None] = []
+    node = game
+    while node.variations and len(commentaires) < nb_coups:
+        node = node.variations[0]
+        commentaires.append(finale_demos.nettoyer_commentaire(node.comment))
+    while len(commentaires) < nb_coups:
+        commentaires.append(None)
+    return intro, commentaires
+
+
 def _assainir_partie(texte_brut: str) -> str:
     """Sépare le bloc d'étiquettes (`[Clé "Valeur"]`) du movetext (séparés
     par la première ligne vide, structure PGN standard) et ne nettoie QUE
@@ -280,10 +383,17 @@ def _lire_une_partie(stream: io.StringIO, index: int) -> PartieImportee | None:
         ucis.append(move.uci())
         fens.append(verif.fen())
 
+    # Issue #169, point 5 : commentaires de la ligne principale, depuis le
+    # texte brut ORIGINAL de cette partie (texte_brut, encore intact —
+    # jamais celui, déjà assaini de ses commentaires, utilisé ci-dessus pour
+    # la validation des coups).
+    commentaire_intro, commentaires = _extraire_commentaires_mainline(texte_brut, len(moves))
+
     return PartieImportee(
         index=index, titre=titre, blancs=blancs, noirs=noirs, resultat=resultat,
         nb_coups=len(moves), valide=True, erreur=None,
         fen_depart=fen_depart, sans=sans, ucis=ucis, fens=fens,
+        commentaire_intro=commentaire_intro, commentaires=commentaires,
     )
 
 
@@ -338,6 +448,19 @@ def suite_moves_san(partie: PartieImportee, ply: int) -> list[str]:
     if not partie.valide or not (0 <= ply <= len(partie.sans)):
         return []
     return partie.sans[ply:]
+
+
+def suite_commentaires(partie: PartieImportee, ply: int) -> list[str | None]:
+    """Commentaires alignés avec suite_moves_san(partie, ply) ci-dessus
+    (issue #169, point 5) — même garde, liste vide si `ply` est hors
+    limites. Le commentaire d'introduction (partie.commentaire_intro) n'a
+    de sens que si la démonstration démarre au tout premier coup du fichier
+    (ply == 0) : à `ply` > 0, le "début" de la suite enregistrée est un coup
+    intermédiaire de la partie, pas son tout premier coup — à l'appelant de
+    ne reprendre commentaire_intro que dans ce cas précis."""
+    if not partie.valide or not (0 <= ply <= len(partie.commentaires)):
+        return []
+    return partie.commentaires[ply:]
 
 
 # =============================================================================
@@ -396,7 +519,10 @@ def _chemin_disponible(dossier: Path, slug: str) -> Path:
     return candidat
 
 
-def ecrire_pgn_demo(nom_entree: str, fen_depart: str, sans: list[str]) -> Path:
+def ecrire_pgn_demo(
+    nom_entree: str, fen_depart: str, sans: list[str],
+    commentaire_intro: str | None = None, commentaires: list[str | None] | None = None,
+) -> Path:
     """Écrit un nouveau fichier PGN de démonstration dans
     config.FINALE_DEMOS_DIR (point 6 de l'issue), même format que celui lu
     par finale_demos.py (étiquettes SetUp/FEN de `fen_depart`, ligne
@@ -408,10 +534,18 @@ def ecrire_pgn_demo(nom_entree: str, fen_depart: str, sans: list[str]) -> Path:
     avec suffixe numérique en cas de collision — jamais d'écrasement d'un
     fichier existant. `sans` ne doit jamais être vide (à l'appelant de ne
     pas appeler cette fonction si la suite choisie est vide) : lève
-    ValueError sinon, plutôt que d'écrire un PGN sans coup."""
+    ValueError sinon, plutôt que d'écrire un PGN sans coup.
+
+    `commentaire_intro`/`commentaires` (issue #169, point 5) : commentaires
+    DÉJÀ nettoyés (finale_demos.nettoyer_commentaire — voir
+    suite_commentaires ci-dessus), écrits tels quels dans le fichier
+    (commentaire_intro avant le premier coup, commentaires[i] après le
+    (i+1)-ème coup de `sans`) ; absents ou None par défaut, pour les
+    appelants d'avant cette issue."""
     if not sans:
         raise ValueError("ecrire_pgn_demo : liste de coups vide (aucune démonstration à enregistrer).")
 
+    commentaires = commentaires or []
     dossier = Path(config.FINALE_DEMOS_DIR)
     dossier.mkdir(parents=True, exist_ok=True)
 
@@ -419,14 +553,18 @@ def ecrire_pgn_demo(nom_entree: str, fen_depart: str, sans: list[str]) -> Path:
     game.setup(chess.Board(fen_depart))
     game.headers["Event"] = f"Importé — {nom_entree}"
     game.headers["Result"] = "*"
+    if commentaire_intro:
+        game.comment = commentaire_intro
     board = game.board()
     node = game
-    for san in sans:
+    for i, san in enumerate(sans):
         move = board.parse_san(san)
         node = node.add_variation(move)
         board.push(move)
+        if i < len(commentaires) and commentaires[i]:
+            node.comment = commentaires[i]
 
-    exporter = chess.pgn.StringExporter(headers=True, variations=False, comments=False)
+    exporter = chess.pgn.StringExporter(headers=True, variations=False, comments=True)
     texte = game.accept(exporter) + "\n"
 
     slug = _slug_fichier(nom_entree)

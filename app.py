@@ -4000,6 +4000,21 @@ def on_opening_move(data):
 # par Stockfish (mode repli), puis ajouté à l'historique. "Coup précédent"
 # ne fait que dépiler _finale_demo_board (board.pop()) et décrémenter le
 # curseur — jamais une écriture dans l'historique.
+#
+# _finale_demo_pgn_intro_comment / _finale_demo_pgn_comments /
+# _finale_demo_pgn_labels (issue #169) : commentaires du PGN de
+# démonstration en cours, lus UNE SEULE FOIS par finale_demo_start (jamais
+# recalculés à chaque coup). _finale_demo_pgn_comments[i]/
+# _finale_demo_pgn_labels[i] correspondent à _finale_demo_pgn_moves[i]
+# (même index, même longueur) — un commentaire déjà nettoyé
+# (finale_demos.nettoyer_commentaire) ou None si ce coup n'en a pas ;
+# _finale_demo_pgn_labels porte le numéro+la notation SAN de ce coup (ex.
+# "5. Be3"/"5... Be3"), calculé une seule fois depuis la position de départ
+# RÉELLE. Toujours None/[] en mode Stockfish (_finale_demo_source != "pgn")
+# — aucun commentaire n'est jamais inventé pour un coup choisi par
+# Stockfish. _finale_demo_comment_info(cursor) ci-dessous est le SEUL point
+# qui les lit, pour ne jamais diverger entre finale_demo_started/
+# finale_demo_next/finale_demo_prev.
 _finale_camp_alain: str | None = None
 _finale_camp_perdant: bool | None = None
 _finale_nom: str | None = None
@@ -4010,6 +4025,9 @@ _finale_demo_source: str | None = None
 _finale_demo_pgn_moves: list[chess.Move] | None = None
 _finale_demo_history: list[chess.Move] = []
 _finale_demo_cursor: int = 0
+_finale_demo_pgn_intro_comment: str | None = None
+_finale_demo_pgn_comments: list[str | None] = []
+_finale_demo_pgn_labels: list[str] = []
 
 # Messages fixes du programme (issue #162, point 5 ; titre de la ligne
 # ajouté par l'issue #166) — textes figés affichés côté client (ligne
@@ -4057,6 +4075,61 @@ def _finale_demo_game_over_info(board: chess.Board) -> dict | None:
             and _finale_demo_cursor >= len(_finale_demo_pgn_moves):
         return {"gagnant": None, "message": "Fin de la ligne de démonstration (PGN)."}
     return None
+
+
+def _finale_demo_pgn_labels_calculer(board_depart: chess.Board, moves: list[chess.Move]) -> list[str]:
+    """Numéro+notation SAN de chaque coup de `moves` (issue #169, point 3),
+    calculé UNE SEULE FOIS au démarrage d'une démonstration PGN, depuis la
+    position de départ RÉELLE de la démonstration (comme la revalidation de
+    finale_demos._charger_ligne_demo_detaillee, pas depuis la FEN du
+    fichier) — ex. "5. Be3" pour un coup des Blancs, "5... Be3" pour un
+    coup des Noirs, format PGN standard."""
+    labels = []
+    b = board_depart.copy()
+    for move in moves:
+        numero = b.fullmove_number
+        trait_blancs = b.turn == chess.WHITE
+        san = b.san(move)
+        labels.append(f"{numero}. {san}" if trait_blancs else f"{numero}... {san}")
+        b.push(move)
+    return labels
+
+
+def _finale_demo_comment_info(cursor: int) -> dict | None:
+    """Commentaire PGN à afficher pour la position de démonstration atteinte
+    après `cursor` demi-coups (issue #169, points 2/3/4) — SEUL point de
+    lecture de _finale_demo_pgn_intro_comment/_finale_demo_pgn_comments/
+    _finale_demo_pgn_labels, pour que finale_demo_started/finale_demo_next/
+    finale_demo_prev ne puissent jamais diverger.
+
+    None hors mode "pgn" (_finale_demo_source != "pgn" : jamais de
+    commentaire en démonstration Stockfish) ou si la position atteinte n'a
+    pas de commentaire une fois nettoyé — l'appelant (côté client) vide
+    alors la zone d'affichage plutôt que d'y laisser un texte périmé (choix
+    le plus simple, voir le rapport de clôture).
+
+    `cursor` <= 0 (position de départ, avant tout coup) : le commentaire
+    d'introduction du fichier, sans "coup" associé. `cursor` > 0 : le
+    commentaire du DERNIER coup joué pour atteindre cette position
+    (_finale_demo_pgn_comments[cursor - 1]), avec son numéro/sa notation
+    (_finale_demo_pgn_labels[cursor - 1]) — valable aussi bien après un
+    "Coup suivant" que de retour d'un "Coup précédent", puisque
+    _finale_demo_history porte toujours exactement _finale_demo_pgn_moves en
+    mode "pgn" (jamais un coup Stockfish)."""
+    if _finale_demo_source != "pgn":
+        return None
+    if cursor <= 0:
+        if not _finale_demo_pgn_intro_comment:
+            return None
+        return {"commentaire": _finale_demo_pgn_intro_comment, "coup": None}
+    idx = cursor - 1
+    if idx >= len(_finale_demo_pgn_comments):
+        return None
+    commentaire = _finale_demo_pgn_comments[idx]
+    if not commentaire:
+        return None
+    coup = _finale_demo_pgn_labels[idx] if idx < len(_finale_demo_pgn_labels) else None
+    return {"commentaire": commentaire, "coup": coup}
 
 
 def _finale_entry_pour_client(e: dict) -> dict:
@@ -4423,7 +4496,15 @@ def on_finale_pgn_import_save(data):
 
     demo_enregistree = None
     if suite:
-        chemin = finale_pgn_import.ecrire_pgn_demo(nom, fen, suite)
+        # Issue #169, point 5 : commentaires de la ligne principale
+        # conservés dans le PGN de démonstration enregistré — le
+        # commentaire d'introduction du fichier importé n'a de sens que si
+        # la démonstration démarre à son tout premier coup (ply == 0),
+        # jamais à partir d'un point de départ choisi plus loin dans la
+        # partie (voir finale_pgn_import.suite_commentaires).
+        commentaire_intro = partie.commentaire_intro if ply == 0 else None
+        commentaires = finale_pgn_import.suite_commentaires(partie, ply)
+        chemin = finale_pgn_import.ecrire_pgn_demo(nom, fen, suite, commentaire_intro, commentaires)
         demo_enregistree = chemin.name
 
     emit("finale_pgn_import_save_response", {
@@ -4702,6 +4783,7 @@ def on_finale_demo_start(data):
     inchangé (erreur "finale_inconnue")."""
     global _finale_camp_alain, _finale_camp_perdant, _finale_nom, _finale_description, _finale_demo_active, _finale_demo_board
     global _finale_demo_source, _finale_demo_pgn_moves, _finale_demo_history, _finale_demo_cursor
+    global _finale_demo_pgn_intro_comment, _finale_demo_pgn_comments, _finale_demo_pgn_labels
 
     if not engine_manager:
         emit("finale_error", {"error": "stockfish_indisponible"})
@@ -4761,10 +4843,19 @@ def on_finale_demo_start(data):
         _finale_demo_source = "pgn"
         _finale_demo_pgn_moves = pgn_moves
         titre_ligne = ligne_choisie["titre"]
+        # Issue #169, points 1/2/3 : commentaires lus UNE SEULE FOIS ici,
+        # jamais recalculés à chaque coup (_finale_demo_comment_info, seul
+        # point de lecture, ci-dessus).
+        _finale_demo_pgn_intro_comment, _finale_demo_pgn_comments = \
+            finale_demos.charger_commentaires_demo(pgn_path, len(pgn_moves))
+        _finale_demo_pgn_labels = _finale_demo_pgn_labels_calculer(board, pgn_moves)
     else:
         _finale_demo_source = "stockfish_pgn_invalide" if lignes else "stockfish_pas_de_pgn"
         _finale_demo_pgn_moves = None
         titre_ligne = None
+        _finale_demo_pgn_intro_comment = None
+        _finale_demo_pgn_comments = []
+        _finale_demo_pgn_labels = []
 
     emit("finale_demo_started", {
         "fen": board.fen(),
@@ -4775,6 +4866,7 @@ def on_finale_demo_start(data):
         "demo_source_message": _finale_demo_source_message(titre_ligne),
         "lignes_demo": lignes,
         "ligne_demo_fichier": ligne_choisie["fichier"] if ligne_choisie is not None else None,
+        "commentaire_info": _finale_demo_comment_info(0),
     })
 
 
@@ -4843,6 +4935,7 @@ def on_finale_demo_next(_data):
         "game_over_info": game_over_info,
         "coups_joues": _finale_demo_cursor,
         "king_restricted_squares": _finale_restricted_king_squares(board, _finale_camp_perdant),
+        "commentaire_info": _finale_demo_comment_info(_finale_demo_cursor),
     })
 
 
@@ -4878,6 +4971,7 @@ def on_finale_demo_prev(_data):
         "uci": last_move.uci() if last_move else None,
         "coups_joues": _finale_demo_cursor,
         "king_restricted_squares": _finale_restricted_king_squares(board, _finale_camp_perdant),
+        "commentaire_info": _finale_demo_comment_info(_finale_demo_cursor),
     })
 
 
@@ -4900,6 +4994,7 @@ def on_finale_demo_stop(_data):
     fois la démonstration arrêtée."""
     global _finale_demo_active, _finale_demo_board
     global _finale_demo_source, _finale_demo_pgn_moves, _finale_demo_history, _finale_demo_cursor
+    global _finale_demo_pgn_intro_comment, _finale_demo_pgn_comments, _finale_demo_pgn_labels
 
     if not engine_manager:
         emit("finale_error", {"error": "stockfish_indisponible"})
@@ -4915,6 +5010,9 @@ def on_finale_demo_stop(_data):
     _finale_demo_pgn_moves = None
     _finale_demo_history = []
     _finale_demo_cursor = 0
+    _finale_demo_pgn_intro_comment = None
+    _finale_demo_pgn_comments = []
+    _finale_demo_pgn_labels = []
 
     camp_alain_color = chess.WHITE if _finale_camp_alain == "blancs" else chess.BLACK
     game_over_info = _game_over_info(board)

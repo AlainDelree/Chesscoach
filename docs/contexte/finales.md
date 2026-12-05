@@ -195,6 +195,68 @@ camp qui joue en premier étant celui du fichier en mode "pgn". En mode
 détecté (`_finale_demo_game_over_info`, message générique de fin de ligne)
 — le mat reste signalé normalement si la ligne s'y termine.
 
+**Commentaires du PGN de démonstration** (issue #169, `finale_demos.
+nettoyer_commentaire`/`charger_commentaires_demo`) : lus UNE SEULE FOIS par
+`on_finale_demo_start`, jamais recalculés à chaque coup. Pour chaque coup de
+la ligne principale, le commentaire placé APRÈS ce coup entre accolades
+(`node.comment` côté python-chess, en suivant uniquement la première
+variante à chaque nœud — jamais une variante) ; le commentaire placé AVANT
+le premier coup (`game.comment`) sert d'introduction. Chaque commentaire
+passe par `nettoyer_commentaire` : balises techniques entre crochets
+(`[%cal ...]`/`[%csl ...]`/`[%eval ...]`/`[%clk ...]`) retirées, espaces/
+retours à la ligne normalisés, tronqué à `COMMENTAIRE_MAX_LONGUEUR` (600)
+caractères avec une marque claire, `None` si vide après nettoyage — jamais
+affiché dans ce cas. Jamais lu en mode Stockfish
+(`_finale_demo_source != "pgn"`) ni pour les variantes (toujours ignorées,
+voir plus haut) : un commentaire ne peut jamais rendre une ligne invalide,
+la validation (légalité des coups) reste entièrement inchangée.
+
+Stocké côté serveur dans trois listes parallèles, indexées comme
+`_finale_demo_pgn_moves` : `_finale_demo_pgn_intro_comment` (texte ou None),
+`_finale_demo_pgn_comments[i]`/`_finale_demo_pgn_labels[i]` (commentaire
+nettoyé ou None / numéro+notation SAN, ex. `"5. Be3"`/`"5... Be3"`, calculée
+une fois depuis la position de départ RÉELLE). `_finale_demo_comment_info
+(cursor)` (app.py) est le SEUL point qui les lit — `cursor <= 0` renvoie le
+commentaire d'introduction (sans coup associé), `cursor > 0` celui du
+DERNIER coup joué (`_finale_demo_pgn_comments[cursor - 1]`) avec son
+libellé ; `None` hors mode "pgn" ou si ce coup n'a pas de commentaire.
+Transmis au client dans le champ `commentaire_info` ({commentaire, coup} ou
+`null`) de `finale_demo_started` (cursor 0, dès le démarrage),
+`finale_demo_move` (après chaque coup NEUF ou rejoué) et
+`finale_demo_prev_done` (après un retour en arrière — cohérent avec la
+position affichée, puisque `_finale_demo_history` porte toujours exactement
+`_finale_demo_pgn_moves` en mode "pgn").
+
+Côté client (`static/finales.js`, `_finaleUpdateDemoComment`/
+`_finaleRenderDemoComment`) : zone dédiée `#finale-demo-comment` (DANS
+`#board-sticky-wrap`, même emplacement et même taille de lecture que
+`#finale-statement`), texte toujours inséré en texte brut (`textContent`),
+jamais en HTML. Un coup SANS commentaire **vide la zone** plutôt que de
+garder affiché le dernier commentaire (choix retenu pour sa simplicité et
+son absence d'ambiguïté sur le coup concerné — alternative "estompé +
+dernier commentaire" envisagée par l'issue, écartée). Vidée par
+`_finaleUpdateDemoComment(null)` à l'arrêt de la démonstration
+(`stopFinaleDemo`/`socket.on("finale_demo_stopped")`), à la relance
+(`startFinaleDemo`, avant la réponse serveur) et au chargement d'une
+nouvelle finale/position (`socket.on("finale_started")`) — jamais affectée
+hors démonstration.
+
+**Import PGN** (`finale_pgn_import.py`, issue #169, point 5) : les
+commentaires de la ligne principale du PGN importé sont conservés dans le
+fichier de démonstration écrit par `ecrire_pgn_demo` (nouveaux paramètres
+optionnels `commentaire_intro`/`commentaires`, mêmes nettoyage/longueur que
+ci-dessus via `finale_demos.nettoyer_commentaire`, réutilisé tel quel).
+Extraits par `_extraire_commentaires_mainline` depuis le texte PGN BRUT
+ORIGINAL de la partie (celui encore intact, jamais celui déjà assaini de
+ses commentaires pour la validation des coups) avec un sanitizeur dédié
+(`_retirer_variantes_garder_commentaires_mainline` : variantes retirées
+comme pour la validation, commentaires de la ligne principale CONSERVÉS,
+contrairement à `_retirer_variantes_et_commentaires`). `suite_commentaires
+(partie, ply)` retourne la tranche alignée avec `suite_moves_san` ; le
+commentaire d'introduction n'est repris que si la démonstration démarre au
+tout premier coup du fichier (`ply == 0`) — sinon `None` (pas de sens pour
+un point de départ choisi plus loin dans la partie).
+
 **"Coup précédent"** (issue #162) : `_finale_demo_history` (jamais tronqué)
 porte tous les coups déjà joués une fois dans la démonstration en cours,
 `_finale_demo_cursor` le nombre actuellement appliqués à

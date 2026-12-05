@@ -17,6 +17,7 @@ sur la démonstration Stockfish habituelle.
 """
 
 import logging
+import re
 from pathlib import Path
 
 import chess
@@ -25,6 +26,41 @@ import chess.pgn
 import config
 
 logger = logging.getLogger("chesscoach.finale_demos")
+
+# Commentaires PGN entre accolades (issue #169) : longueur maximale affichée
+# par commentaire (coup ou introduction), au-delà de laquelle le texte est
+# tronqué avec une marque claire — jamais un commentaire à l'infini dans la
+# zone d'affichage (point 1 de l'issue).
+COMMENTAIRE_MAX_LONGUEUR = 600
+_COMMENTAIRE_TRONQUE_MARQUEUR = " [...texte tronqué...]"
+
+# Balises techniques courantes insérées entre crochets par les éditeurs PGN
+# (Lichess/Chess.com...) à l'intérieur d'un commentaire entre accolades —
+# flèches (%cal), cases colorées (%csl), évaluation (%eval), horloge (%clk).
+# Retirées du texte affiché (point 1 de l'issue) : hors périmètre (pas de
+# lecture de leur contenu, juste suppression), jamais interprétées.
+_BALISE_TECHNIQUE_RE = re.compile(r"\[%[^\[\]]*\]")
+
+
+def nettoyer_commentaire(texte: str | None) -> str | None:
+    """Nettoie un commentaire PGN brut (issue #169, point 1) : retire les
+    balises techniques entre crochets (_BALISE_TECHNIQUE_RE), normalise les
+    espaces/retours à la ligne en un seul espace, puis tronque au-delà de
+    COMMENTAIRE_MAX_LONGUEUR caractères avec une marque claire. Renvoie None
+    si `texte` est vide/absent ou si le nettoyage ne laisse plus rien à
+    afficher (balises seules, espaces seuls) — jamais une chaîne vide
+    transmise à l'appelant. Rendue publique (nom sans "_") pour être
+    réutilisée par finale_pgn_import.py (point 5 de l'issue), comme
+    `position_cle` l'a été par l'issue #163."""
+    if not texte:
+        return None
+    nettoye = _BALISE_TECHNIQUE_RE.sub("", texte)
+    nettoye = " ".join(nettoye.split())
+    if not nettoye:
+        return None
+    if len(nettoye) > COMMENTAIRE_MAX_LONGUEUR:
+        nettoye = nettoye[:COMMENTAIRE_MAX_LONGUEUR].rstrip() + _COMMENTAIRE_TRONQUE_MARQUEUR
+    return nettoye
 
 
 def position_cle(board: chess.Board) -> tuple[str, bool]:
@@ -242,3 +278,39 @@ def choisir_ligne_demo(lignes: list[dict], fichier_choisi: str | None) -> dict |
         if l["fichier"] == fichier_choisi:
             return l
     return valides[0]
+
+
+def charger_commentaires_demo(path: Path, nb_coups: int) -> tuple[str | None, list[str | None]]:
+    """Commentaires PGN de la ligne principale déjà validée par
+    charger_ligne_demo (issue #169, points 1/2) : relit `path` une seconde
+    fois (même solution simple que _titre_pgn ci-dessus, qui relit déjà le
+    fichier séparément) pour en extraire le commentaire d'introduction
+    (avant le premier coup — game.comment côté python-chess) et, pour
+    chacun des `nb_coups` premiers coups de la ligne principale, son
+    commentaire (après le coup — node.comment, en suivant UNIQUEMENT la
+    première variante à chaque nœud, donc jamais celui d'une variante).
+    Chaque commentaire passe par nettoyer_commentaire ci-dessus (balises
+    techniques retirées, longueur limitée, None si vide après nettoyage).
+
+    Retourne (None, [None] * nb_coups) si le fichier redevient illisible
+    entre les deux lectures (cas limite, jamais un plantage) — la ligne de
+    coups elle-même reste celle déjà validée par charger_ligne_demo, cette
+    fonction ne revalide jamais la légalité."""
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            game = chess.pgn.read_game(f)
+    except (OSError, UnicodeDecodeError, ValueError) as e:
+        logger.warning(f"PGN de démonstration illisible à la relecture des commentaires ({path}) : {e}")
+        return None, [None] * nb_coups
+    if game is None:
+        return None, [None] * nb_coups
+
+    intro = nettoyer_commentaire(game.comment)
+    commentaires: list[str | None] = []
+    node = game
+    while node.variations and len(commentaires) < nb_coups:
+        node = node.variations[0]
+        commentaires.append(nettoyer_commentaire(node.comment))
+    while len(commentaires) < nb_coups:
+        commentaires.append(None)
+    return intro, commentaires

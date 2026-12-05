@@ -39,6 +39,32 @@ mécanisme. C'est Alain qui dépose les PGN, finale par finale, plus tard.
   quand plusieurs fichiers correspondent à la même position (voir
   ci-dessous). Absente (ou valeur par défaut `"?"` de python-chess), le
   nom du fichier sert de titre.
+- **Commentaires entre accolades (issue #169)** : écrire directement dans
+  le fichier, après un coup, le « pourquoi » de ce coup, par exemple :
+  ```
+  1. Fd4 {le roi noir est repoussé vers le coin de la couleur du fou} Rg8
+  ```
+  Un commentaire placé AVANT le tout premier coup sert d'introduction à la
+  démonstration entière, affichée dès son démarrage :
+  ```
+  [FEN "..."]
+
+  {Idée générale de cette technique} 1. Fd4 ...
+  ```
+  Affiché côté interface avec le numéro et la notation du coup commenté
+  (« 5. Be3 — pour gagner un temps... »), en texte brut uniquement (jamais
+  interprété comme du HTML). Un coup sans commentaire laisse simplement la
+  zone d'affichage vide jusqu'au prochain coup commenté. Balises
+  techniques courantes des éditeurs PGN (`[%cal ...]`, `[%csl ...]`,
+  `[%eval ...]`, `[%clk ...]`) retirées automatiquement du texte affiché —
+  inutile de les enlever à la main, mais inutile aussi d'en attendre un
+  rendu (pas de flèches/cases colorées). Un commentaire vide une fois ces
+  balises retirées n'est pas affiché. Longueur maximale affichée : 600
+  caractères, au-delà tronqué avec la marque `[...texte tronqué...]` —
+  écrire le commentaire lui-même sans se soucier de cette limite, elle
+  n'affecte que l'affichage, jamais la validité de la ligne. Les
+  commentaires des variantes (toujours ignorées, voir plus haut) ne sont
+  jamais lus.
 
 ## Association à une finale
 

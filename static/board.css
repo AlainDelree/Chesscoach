@@ -1021,6 +1021,35 @@
   min-height: 0;
 }
 
+/* ── Commentaire du PGN de démonstration (issue #169) ───────────────────────
+   #finale-demo-comment, templates/index.html, DANS #board-sticky-wrap, même
+   emplacement que #finale-statement ci-dessus — taille de lecture normale
+   (--cc-text, 0.95rem, pas de micro-caractères), rempli par
+   _finaleUpdateDemoComment() (static/finales.js). Texte toujours inséré en
+   texte brut (textContent), jamais en HTML. */
+.finale-demo-comment {
+  width: 100%;
+  box-sizing: border-box;
+  background: var(--cc-surface);
+  border-radius: var(--cc-radius-lg);
+  padding: 10px 14px;
+  margin-top: 4px;
+  text-align: left;
+}
+.finale-demo-comment-coup {
+  display: block;
+  font-weight: 700;
+  color: var(--cc-accent-strong);
+  margin-bottom: 2px;
+}
+.finale-demo-comment-texte {
+  display: block;
+  font-size: 0.95rem;
+  line-height: 1.45;
+  color: var(--cc-text);
+  white-space: pre-wrap;
+}
+
 /* ── Groupes de commandes du mode finale (issue #168) ──────────────────────
    "Jouer" / "Démonstration" / "Aides" + menu repliable "Ajouter une
    position" (#finale-extra-controls, templates/index.html) — regroupement
