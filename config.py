@@ -137,6 +137,22 @@ SYZYGY_PATH = ENGINES_DIR / "syzygy"
 # complets (6 demi-coups), cf. rapport de clôture de l'issue #161.
 FINALE_SEUIL_GAGNANT_INUTILE_DEMI_COUPS = 6
 
+# Mode "Travail de finales", case "Adversaire varié" (issue #170) : quand
+# cochée, l'adversaire automatique (engine_stockfish.get_move_finales
+# normalement déterministe) tire au hasard parmi plusieurs défenses qui
+# conservent son résultat théorique, au lieu de toujours répondre le même
+# coup — voir finale_adversaire_varie.py. Deux marges distinctes, en unités
+# différentes selon le régime :
+#   - dans le périmètre des tables Syzygy (voir syzygy_tables.py, MAX_PIECES) :
+#     écart maximal, en DEMI-COUPS, à la distance DTZ du meilleur coup
+#     (le plus rapide si gagnant, le plus lent — la meilleure défense — si
+#     perdant) pour qu'un coup reste candidat au tirage.
+FINALE_ADVERSAIRE_VARIE_MARGE_DEMI_COUPS = 4
+#   - hors périmètre ou sonde en échec (repli Stockfish, top 3 coups) : écart
+#     maximal, en CENTIPAWNS, à l'évaluation du meilleur des 3 pour qu'un
+#     coup reste candidat.
+FINALE_ADVERSAIRE_VARIE_MARGE_CP = 30
+
 # Import PGN du mode "Travail de finales" (issue #163, point 4) : en dehors
 # du périmètre des tables Syzygy, l'estimation de l'issue d'une position
 # repose sur l'évaluation Stockfish (centipawns) — en-dessous de ce seuil

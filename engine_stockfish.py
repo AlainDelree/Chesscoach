@@ -837,6 +837,50 @@ class EngineManager:
             self._creer_moteur_finales, _action, None,
         )
 
+    def get_top_moves_finales(self, board: chess.Board, n: int = 3,
+                               think_time: float = 0.5) -> list[dict]:
+        """Variante multipv de get_move_finales (issue #170, case
+        "Adversaire varié") : les `n` meilleurs coups de la MÊME instance
+        pleine force (_engine_finales), avec leur évaluation — utilisée par
+        finale_adversaire_varie.py pour tirer au hasard parmi eux, mais
+        UNIQUEMENT hors périmètre des tables Syzygy (repli géré par
+        l'appelant, pas ici).
+
+        Retourne une liste de dict {"move": str (UCI), "cp": int | None,
+        "mate": int | None}, triée meilleur en premier (ordre du moteur) —
+        liste vide en cas de panne moteur persistante (issue #79), même
+        convention que get_multipv."""
+        def _obtenir():
+            self._ensure_engine_finales()
+            return self._engine_finales
+        def _action(engine):
+            infos = engine.analyse(
+                board, chess.engine.Limit(time=think_time), multipv=n, info=chess.engine.INFO_ALL
+            )
+            if isinstance(infos, dict):
+                infos = [infos]
+            result = []
+            for info in infos:
+                pv = info.get("pv", [])
+                if not pv:
+                    continue
+                score = info.get("score")
+                cp   = None
+                mate = None
+                if score:
+                    pov = score.pov(board.turn)
+                    if pov.is_mate():
+                        mate = pov.mate()
+                    else:
+                        cp = pov.score()
+                result.append({"move": pv[0].uci(), "cp": cp, "mate": mate})
+            return result
+        return self._appel_protege(
+            "get_top_moves_finales", self._lock_finales,
+            _obtenir, self._set_engine_finales,
+            self._creer_moteur_finales, _action, [],
+        )
+
     def evaluate(self, board: chess.Board, depth: int = 8, time_limit: float | None = None) -> dict:
         """
         Évalue une position avec le moteur d'évaluation (pleine force).

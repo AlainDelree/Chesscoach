@@ -165,9 +165,18 @@ let finaleMissedBestVerdict   = null;
 // réponse de l'adversaire ni un simple coup "bon".
 let finaleMoveAnalysis        = {};
 
+// Issue #170 : "Adversaire varié" — {san_joue, san_meilleur} reçu dans
+// finale_stockfish_move (champ "variante_adversaire") UNIQUEMENT quand
+// l'adversaire a joué un coup autre que le meilleur (déterministe) ; null
+// sinon, y compris case décochée. Affiché sur la ligne d'état
+// (updateFinaleStatus) jusqu'au prochain coup d'Alain (remis à zéro par
+// _finaleClearHintEtCoupDu, même cycle de vie que le coup manqué).
+let finaleVarianteAdversaire = null;
+
 const FINALE_LS_HACHURES = "chesscoach_finale_hachures";
 const FINALE_LS_INDICE   = "chesscoach_finale_indice";
 const FINALE_LS_COUP_DU  = "chesscoach_finale_coup_du";
+const FINALE_LS_ADVERSAIRE_VARIE = "chesscoach_finale_adversaire_varie";
 
 // Issue #161 : "gagnant_mais_inutile" vient du verdict TECHNIQUE (tables
 // Syzygy, voir plus bas), jamais du verdict officiel Lichess — s'affiche
@@ -206,6 +215,17 @@ function finaleCoupDuEnabled() {
   return !!(cb && cb.checked);
 }
 
+// Issue #170 : "Adversaire varié" — lue au moment d'émettre finale_move
+// (sans effet en démonstration, qui n'émet jamais cet événement).
+function finaleAdversaireVarieEnabled() {
+  const cb = document.getElementById("finale-adversaire-varie");
+  return !!(cb && cb.checked);
+}
+
+function onFinaleAdversaireVarieChange() {
+  _finaleAideStorageSet(FINALE_LS_ADVERSAIRE_VARIE, finaleAdversaireVarieEnabled());
+}
+
 function applyFinaleHachuresClass() {
   const cb = document.getElementById("finale-afficher-hachures");
   const boardEl = document.getElementById("board");
@@ -230,6 +250,7 @@ function _finaleClearHintEtCoupDu() {
   finaleMissedBestUci = null;
   finaleMissedBestSan = null;
   finaleMissedBestVerdict = null;
+  finaleVarianteAdversaire = null;
 }
 
 // Issue #160 : remet à zéro la trace permanente de l'historique
@@ -280,6 +301,8 @@ document.addEventListener("DOMContentLoaded", () => {
   if (indiceCb) indiceCb.checked = _finaleAideStorageGet(FINALE_LS_INDICE, false);
   const coupDuCb = document.getElementById("finale-afficher-coup-du");
   if (coupDuCb) coupDuCb.checked = _finaleAideStorageGet(FINALE_LS_COUP_DU, false);
+  const adversaireVarieCb = document.getElementById("finale-adversaire-varie");
+  if (adversaireVarieCb) adversaireVarieCb.checked = _finaleAideStorageGet(FINALE_LS_ADVERSAIRE_VARIE, false);
   applyFinaleHachuresClass();
 });
 
@@ -972,6 +995,13 @@ function updateFinaleStatus() {
   if (finaleDemoActive && finaleDemoSourceMessage) {
     text += ` — ${finaleDemoSourceMessage}`;
   }
+  // Issue #170, point 4 : "variante : <coup joué> au lieu de <meilleur
+  // coup>" — UNIQUEMENT quand l'adversaire a joué un coup autre que son
+  // coup habituel (déterministe), jamais sinon (case décochée ou coup
+  // habituel effectivement joué).
+  if (finaleVarianteAdversaire) {
+    text += ` — variante : ${finaleVarianteAdversaire.san_joue} au lieu de ${finaleVarianteAdversaire.san_meilleur}`;
+  }
   statusEl.textContent = text;
   _finaleUpdateStatementTrait();
 }
@@ -1147,6 +1177,7 @@ function onFinaleBoardClick(e) {
     fen_avant: fenAvant,
     uci: move.from + move.to + (move.promotion || ""),
     commenter,
+    adversaire_varie: finaleAdversaireVarieEnabled(),
   });
 }
 
@@ -1343,6 +1374,10 @@ if (typeof socket !== "undefined") {
     finaleMissedBestUci = null;
     finaleMissedBestSan = null;
     finaleMissedBestVerdict = null;
+    // Issue #170 : "Adversaire varié" — null quand la case est décochée ou
+    // que l'adversaire a joué son coup habituel (déterministe), auquel cas
+    // rien ne doit s'afficher (point 4 de l'issue).
+    finaleVarianteAdversaire = data.variante_adversaire || null;
     if (
       !data.analyse_indisponible && data.meilleur_coup_avant_uci &&
       ["imprecision", "erreur", "gaffe"].includes(data.verdict_qualite_officiel)

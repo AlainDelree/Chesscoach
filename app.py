@@ -26,6 +26,7 @@ import avis_format
 import coach_ratings
 import config
 import exercise_history
+import finale_adversaire_varie
 import finale_demos
 import finale_pgn_import
 import finales
@@ -509,6 +510,44 @@ def _evaluer_verdict_technique_finale(fen_avant: str, move: chess.Move, coup_mot
             "_evaluer_verdict_technique_finale : indisponible pour cette position", exc_info=True
         )
         return None
+
+
+def _choisir_coup_adversaire_finale(board: chess.Board, adversaire_varie: bool) -> tuple[chess.Move | None, dict | None]:
+    """Choix du coup de l'adversaire automatique en mode "Travail de
+    finales" (jeu normal, hors démonstration — issue #170, case
+    "Adversaire varié") : réutilisé par on_finale_move UNIQUEMENT (point 2
+    de l'issue, "transmis avec chaque coup d'Alain" — jamais pour le coup
+    d'ouverture de finale_start/finale_start_position/finale_demo_stop, ni
+    pour la démonstration, qui restent sur le comportement déterministe
+    inchangé de get_move_finales).
+
+    Case décochée (adversaire_varie=False) : repli immédiat sur
+    engine_manager.get_move_finales (comportement actuel strictement
+    inchangé, aucun appel à finale_adversaire_varie.py).
+
+    Case cochée : délègue à finale_adversaire_varie.choisir_coup_adversaire_varie
+    (tables Syzygy si `board` est dans leur périmètre, sinon le top 3
+    PLEINE FORCE de engine_manager.get_top_moves_finales) — si celle-ci ne
+    peut déterminer aucun candidat (moteur totalement indisponible), même
+    repli sur get_move_finales.
+
+    Retourne (coup | None, info_variante | None) — info_variante est
+    {"san_joue", "san_meilleur"} UNIQUEMENT quand le coup choisi diffère du
+    coup habituel (déterministe), pour la ligne d'état côté client (point 4
+    de l'issue) ; None sinon (y compris case décochée)."""
+    if adversaire_varie:
+        resultat = finale_adversaire_varie.choisir_coup_adversaire_varie(
+            board, lambda: engine_manager.get_top_moves_finales(board, n=3, think_time=0.5)
+        )
+        if resultat is not None:
+            variante = None
+            if not resultat["est_meilleur"]:
+                variante = {
+                    "san_joue": board.san(resultat["move"]),
+                    "san_meilleur": board.san(resultat["meilleur_move"]),
+                }
+            return resultat["move"], variante
+    return engine_manager.get_move_finales(board, think_time=0.5), None
 
 
 # Mode série, étape 1 (issue #139, suite #125) : libellés français des
@@ -5147,7 +5186,15 @@ def on_finale_move(data):
     voir _game_over_info) — dès que la partie est terminée, on n'interroge
     plus ni l'adversaire ni le coach, un message de fin clair est émis à la
     place. Le commentaire automatique du coach devient optionnel (case
-    "Commenter chaque coup", data["commenter"])."""
+    "Commenter chaque coup", data["commenter"]).
+
+    Issue #170, case "Adversaire varié" (data["adversaire_varie"]) : la
+    réponse automatique de l'adversaire passe par
+    _choisir_coup_adversaire_finale (tables Syzygy ou top 3 Stockfish selon
+    le périmètre, voir finale_adversaire_varie.py) au lieu d'appeler
+    directement engine_manager.get_move_finales — sans effet sur
+    l'évaluation du coup d'Alain ci-dessus (eval_result/
+    verdict_technique_finale, calculés avant que l'adversaire ne rejoue)."""
     if not engine_manager:
         emit("finale_error", {"error": "stockfish_indisponible"})
         return
@@ -5155,6 +5202,7 @@ def on_finale_move(data):
     fen_avant = (data or {}).get("fen_avant", "")
     uci = (data or {}).get("uci", "")
     commenter = (data or {}).get("commenter", True)
+    adversaire_varie = bool((data or {}).get("adversaire_varie", False))
     try:
         board = chess.Board(fen_avant)
         move = chess.Move.from_uci(uci)
@@ -5195,8 +5243,9 @@ def on_finale_move(data):
     # Elo limité du bouton "Coup Stockfish"/mode partie libre).
     game_over_info = _game_over_info(board)
     stockfish_move_uci = None
+    variante_adversaire = None
     if game_over_info is None:
-        reply = engine_manager.get_move_finales(board, think_time=0.5)
+        reply, variante_adversaire = _choisir_coup_adversaire_finale(board, adversaire_varie)
         if reply:
             board.push(reply)
             stockfish_move_uci = reply.uci()
@@ -5208,6 +5257,11 @@ def on_finale_move(data):
         "game_over": game_over_info is not None,
         "game_over_info": game_over_info,
         "king_restricted_squares": _finale_restricted_king_squares(board, _finale_camp_perdant),
+        # Issue #170, case "Adversaire varié" : {"san_joue", "san_meilleur"}
+        # UNIQUEMENT quand le coup choisi diffère du coup habituel
+        # (déterministe) — None sinon, y compris case décochée (voir
+        # _choisir_coup_adversaire_finale ci-dessus).
+        "variante_adversaire": variante_adversaire,
         # Issue #156, point 3 : meilleur coup de la position D'AVANT le coup
         # d'Alain + verdict officiel (déjà calculés ci-dessus par
         # _evaluate_move_for_coach pour le commentaire du coach, AUCUN appel

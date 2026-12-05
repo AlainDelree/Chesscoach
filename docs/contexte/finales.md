@@ -514,7 +514,7 @@ lancement réussi) : réutilise `finale_add` tel quel (issue #13) — sans
 cette action, rien n'est jamais écrit dans `data/finales.json` pour une
 position posée.
 
-## Les trois cases d'aide (issue #156)
+## Les cases d'aide (issue #156, étoffé #170)
 
 Panneau `#finale-extra-controls` (templates/index.html), mémorisées entre
 sessions via `localStorage` (repli silencieux si indisponible) et restaurées
@@ -620,6 +620,52 @@ au chargement — indépendantes et combinables :
   même case "Montrer le coup que j'aurais dû jouer", mêmes remises à zéro
   (`_finaleClearHintEtCoupDu`/`_finaleResetMoveAnalysis`) sur "Reprendre mon
   coup"/"Recommencer"/abandon/changement de finale/case décochée.
+- **Adversaire varié** (`#finale-adversaire-varie`, décochée par défaut,
+  issue #170) : hors démonstration, l'adversaire automatique (normalement
+  déterministe, `EngineManager.get_move_finales`) tire au hasard parmi ses
+  coups qui conservent son résultat théorique, au lieu de toujours répondre
+  le même coup — pour qu'Alain s'entraîne aussi aux défenses qu'un
+  Stockfish déterministe ne joue jamais (constat : la technique fou+
+  cavalier contre roi a deux lignes selon la défense noire, mais Stockfish
+  seul n'en choisit jamais qu'une). Transmise par le client avec **chaque**
+  `finale_move` (champ `adversaire_varie`) ; décochée, comportement
+  strictement inchangé (`app._choisir_coup_adversaire_finale` retombe
+  directement sur `get_move_finales`, `finale_adversaire_varie.py` n'est
+  jamais importé en lecture). Sans effet sur l'indice/le coup manqué/le
+  verdict technique ci-dessus (calculés AVANT la réponse de l'adversaire)
+  ni sur la démonstration (qui n'émet jamais `finale_move`). S'applique de
+  façon identique quelle que soit l'origine de la position (bibliothèque,
+  position posée/importée, mat fourni) et quel que soit le camp inversé —
+  la règle ne regarde que `board.turn`, jamais `camp_alain`.
+
+  Choix du coup (`finale_adversaire_varie.choisir_coup_adversaire_varie`),
+  jamais d'appel au LLM/au coach : dans le périmètre des tables Syzygy
+  (`syzygy_tables.distances_dtz_coups_preservant_resultat`, généralisation
+  de `distances_dtz_coups_gagnants` ci-dessus aux trois résultats), parmi
+  les coups légaux qui conservent EXACTEMENT le résultat théorique actuel
+  de l'adversaire (gagnant reste gagnant, nul reste nul, perdant reste
+  perdant — jamais un coup qui bascule vers un autre résultat), ceux à
+  moins de `config.FINALE_ADVERSAIRE_VARIE_MARGE_DEMI_COUPS` (4 demi-coups)
+  de la MEILLEURE distance (la plus rapide si gagnant/nul, la plus
+  LENTE — donc la meilleure défense, celle qui retarde le plus la
+  défaite — si perdant) sont tirés au hasard. Hors périmètre ou sonde en
+  échec (dossier Syzygy absent, combinaison non couverte...) : repli sur
+  les 3 meilleurs coups de `EngineManager.get_top_moves_finales` (même
+  instance PLEINE FORCE que `get_move_finales`), filtrés à moins de
+  `config.FINALE_ADVERSAIRE_VARIE_MARGE_CP` (30 cp) de l'évaluation du
+  meilleur — jamais un coup qui perd plus que cette marge. Un seul candidat
+  dans la marge : joué directement, sans tirage. Aucun candidat déterminé
+  (moteur totalement indisponible) : repli silencieux sur
+  `get_move_finales`, jamais une exception ni un coup illégal. Générateur
+  aléatoire : le module `random` (état global) — les tests fixent la
+  graine via `random.seed(n)` avant l'appel, jamais un générateur dédié.
+
+  Transparence (point 4 de l'issue) : `finale_stockfish_move` porte un
+  champ `variante_adversaire` ({"san_joue", "san_meilleur"}, `null` si le
+  coup choisi EST le coup habituel ou si la case est décochée) —
+  `finales.js` l'ajoute à la ligne d'état ("— variante : Kh7 au lieu de
+  Kf8"), remis à zéro par `_finaleClearHintEtCoupDu` comme l'indice/le coup
+  manqué.
 
 **Invalidation** : les deux aides (indice/coup manqué) sont remises à zéro à
 chaque nouvelle position connue — coup d'Alain, réponse de l'adversaire,

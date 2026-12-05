@@ -126,6 +126,46 @@ def distances_dtz_coups_gagnants(board: chess.Board) -> dict[str, int] | None:
     return distances if distances else None
 
 
+def distances_dtz_coups_preservant_resultat(board: chess.Board) -> dict | None:
+    """Sonde DTZ pour CHAQUE coup légal de `board` (camp au trait) qui
+    PRÉSERVE le résultat théorique actuel de ce camp (gagnant reste gagnant,
+    nul reste nul, perdant reste perdant) — généralisation de
+    distances_dtz_coups_gagnants (issue #161, qui ne couvre que le cas
+    gagnant) utilisée par finale_adversaire_varie.py (issue #170, case
+    "Adversaire varié") : l'adversaire automatique ne doit jamais changer le
+    résultat de la finale, qu'il soit en train de gagner, de tenir la nulle
+    ou de perdre.
+
+    Retourne {"resultat": 1 | 0 | -1, "distances": {uci_du_coup: distance_en_demi_coups}}
+    — `resultat` du point de vue du camp au trait AVANT le coup (1 gagnant,
+    0 nul, -1 perdant), `distances` limité aux coups qui restent dans cette
+    même catégorie (jamais un coup qui fait basculer vers une autre).
+
+    Retourne None (repli total, jamais une liste partielle) si la position
+    de départ est hors périmètre/sans table disponible, si UNE SEULE sonde
+    échoue (position de départ ou n'importe quel coup candidat), ou si
+    aucun coup ne préserve le résultat (position déjà terminale — mat/pat,
+    laissé à l'appelant, qui ne doit normalement jamais arriver ici dans ce
+    cas précis)."""
+    dtz_avant = probe_dtz(board)
+    if dtz_avant is None:
+        return None
+    resultat = (dtz_avant > 0) - (dtz_avant < 0)
+    distances: dict[str, int] = {}
+    for move in board.legal_moves:
+        board.push(move)
+        d = probe_dtz(board)
+        board.pop()
+        if d is None:
+            return None
+        v = -d
+        if (v > 0) - (v < 0) == resultat:
+            distances[move.uci()] = abs(v)
+    if not distances:
+        return None
+    return {"resultat": resultat, "distances": distances}
+
+
 def coup_le_plus_rapide(
     distances: dict[str, int], coup_moteur_uci: str | None = None
 ) -> tuple[str, int]:
