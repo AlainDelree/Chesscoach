@@ -314,7 +314,10 @@ class TestFinaleDemoServeur(unittest.TestCase):
         self.client.emit("finale_demo_start", {"id": self.id_mat})
         recus = self.client.get_received()
         started = self._evt(recus, "finale_demo_started")["args"][0]
-        self.assertEqual(started["demo_source_message"], "Démonstration d'après un fichier PGN.")
+        # Issue #166 : le message de source inclut désormais le titre de la
+        # ligne jouée — ici l'étiquette Event écrite par _ecrire_pgn
+        # ci-dessus ("Test issue #162").
+        self.assertEqual(started["demo_source_message"], "Démonstration d'après un fichier PGN : Test issue #162.")
 
         self.client.emit("finale_demo_next", {})
         recus = self.client.get_received()

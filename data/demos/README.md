@@ -35,6 +35,10 @@ mécanisme. C'est Alain qui dépose les PGN, finale par finale, plus tard.
   python-chess au chargement. Une ligne illégale, vide ou un fichier
   illisible fait retomber silencieusement la démonstration sur Stockfish
   (avec un message explicite côté interface), jamais de plantage.
+- **Étiquette `Event` optionnelle** : titre affiché dans le menu « Ligne »
+  quand plusieurs fichiers correspondent à la même position (voir
+  ci-dessous). Absente (ou valeur par défaut `"?"` de python-chess), le
+  nom du fichier sert de titre.
 
 ## Association à une finale
 
@@ -43,6 +47,9 @@ départ (disposition des pièces + trait, compteurs de coups ignorés) —
 aucune entrée à ajouter dans `data/finales.json` ni ailleurs. Déposer un
 fichier dont la position de départ correspond suffit.
 
-Si plusieurs fichiers correspondent à la même position, le premier par
-ordre alphabétique est retenu (et ce choix est signalé dans le journal du
-serveur).
+Si plusieurs fichiers correspondent à la même position (issue #166) : les
+deux (ou plus) sont proposées à Alain dans un menu « Ligne » à côté de
+« Voir une démonstration », par défaut la première par ordre alphabétique
+— ce n'est plus un choix figé par le serveur. Un fichier dont la ligne est
+invalide (illisible, vide, coup illégal) n'apparaît jamais dans ce menu,
+seulement dans le journal du serveur.

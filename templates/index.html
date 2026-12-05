@@ -2148,6 +2148,15 @@
             </div>
             <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap; margin-top:6px;">
               <button type="button" id="finale-demo-toggle-btn" onclick="toggleFinaleDemo()">Voir une démonstration</button>
+              <!-- Choix de la ligne de démonstration (issue #166) :
+                   masqué par défaut, affiché uniquement quand au moins
+                   deux lignes valides correspondent à la position
+                   courante (_finalePopulateDemoLigneSelect, finales.js) —
+                   avec une seule ligne (ou aucune), rien ne change. -->
+              <span id="finale-demo-ligne-wrap" style="display:none; gap:4px; align-items:center;">
+                <label for="finale-demo-ligne-select" style="font-size:0.78rem; color:var(--cc-text-muted);">Ligne</label>
+                <select id="finale-demo-ligne-select" class="cc-select" onchange="onFinaleDemoLigneChange()"></select>
+              </span>
               <!-- "Coup précédent" (issue #162) : juste avant "Coup suivant",
                    même mécanique d'affichage (masqué hors démonstration,
                    voir updateFinaleDemoPrevButton/finales.js). -->

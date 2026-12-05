@@ -4011,13 +4011,13 @@ _finale_demo_pgn_moves: list[chess.Move] | None = None
 _finale_demo_history: list[chess.Move] = []
 _finale_demo_cursor: int = 0
 
-# Messages fixes du programme (issue #162, point 5) — textes figés affichés
-# côté client (ligne d'état du panneau "Travail de finales") pour informer
-# Alain de l'origine des coups de la démonstration en cours, SANS jamais
-# passer par le coach/le LLM. Un seul point d'entrée (_finale_demo_source
-# -> texte) pour éviter toute divergence entre les trois cas.
+# Messages fixes du programme (issue #162, point 5 ; titre de la ligne
+# ajouté par l'issue #166) — textes figés affichés côté client (ligne
+# d'état du panneau "Travail de finales") pour informer Alain de l'origine
+# des coups de la démonstration en cours, SANS jamais passer par le
+# coach/le LLM. Un seul point d'entrée (_finale_demo_source -> texte) pour
+# éviter toute divergence entre les trois cas.
 _FINALE_DEMO_SOURCE_MESSAGES = {
-    "pgn": "Démonstration d'après un fichier PGN.",
     "stockfish_pas_de_pgn": (
         "Démonstration jouée par Stockfish (pas de PGN pour cette position) "
         "— elle peut ne pas être la technique idéale."
@@ -4026,11 +4026,18 @@ _FINALE_DEMO_SOURCE_MESSAGES = {
 }
 
 
-def _finale_demo_source_message() -> str | None:
-    """Texte fixe à afficher pour _finale_demo_source (issue #162, point
-    5), ou None si aucune démonstration n'est en cours."""
+def _finale_demo_source_message(titre_ligne: str | None = None) -> str | None:
+    """Texte fixe à afficher pour _finale_demo_source (issue #162, point 5) :
+    None si aucune démonstration n'est en cours. Issue #166, point 4 : en
+    mode "pgn", indique le titre de la ligne choisie (`titre_ligne`, celui
+    de l'entrée renvoyée par finale_demos.choisir_ligne_demo) — les deux
+    autres messages (replis Stockfish) sont inchangés."""
     if _finale_demo_source is None:
         return None
+    if _finale_demo_source == "pgn":
+        if titre_ligne:
+            return f"Démonstration d'après un fichier PGN : {titre_ligne}."
+        return "Démonstration d'après un fichier PGN."
     return _FINALE_DEMO_SOURCE_MESSAGES.get(_finale_demo_source)
 
 
@@ -4060,6 +4067,17 @@ def _finale_entry_pour_client(e: dict) -> dict:
         "camp_alain": e["camp_alain"],
         "categorie": e["categorie"],
     }
+
+
+def _finale_lignes_demo_pour_client(board: chess.Board) -> list[dict]:
+    """Liste des lignes de démonstration pour la position `board` (issue
+    #166, point 1), transmise telle quelle (finale_demos.lister_lignes_demo
+    renvoie déjà des dicts au format attendu par le client — fichier/titre/
+    nb_demi_coups/valide/raison_invalide). Envoyée avec finale_started/
+    finale_demo_started/finale_demo_stopped : chacun de ces événements fixe
+    la "position courante" à partir de laquelle une démonstration
+    repartirait si on cliquait "Voir une démonstration" à cet instant."""
+    return finale_demos.lister_lignes_demo(board)
 
 
 @socketio.on("finale_list")
@@ -4582,6 +4600,7 @@ def on_finale_start_position(data):
         "coup_ouverture": coup_ouverture,
         "king_restricted_squares": _finale_restricted_king_squares(board, _finale_camp_perdant),
         "position_posee": True,
+        "lignes_demo": _finale_lignes_demo_pour_client(board),
     })
 
 
@@ -4636,6 +4655,7 @@ def on_finale_start(data):
         "description": _finale_description,
         "coup_ouverture": coup_ouverture,
         "king_restricted_squares": _finale_restricted_king_squares(board, _finale_camp_perdant),
+        "lignes_demo": _finale_lignes_demo_pour_client(board),
     })
 
 
@@ -4657,12 +4677,20 @@ def on_finale_demo_start(data):
     inchangé.
 
     Issue #162 : cherche un PGN de démonstration pour cette position de
-    départ (finale_demos.trouver_pgn_demo) et, s'il est valide
-    (finale_demos.charger_ligne_demo), joue cette ligne plutôt que
-    Stockfish (_finale_demo_source == "pgn") — sinon repli sur Stockfish
-    comme avant, avec un message explicite sur la raison du repli
+    départ et, s'il est valide, joue cette ligne plutôt que Stockfish
+    (_finale_demo_source == "pgn") — sinon repli sur Stockfish comme avant,
+    avec un message explicite sur la raison du repli
     (_finale_demo_source_message, transmis au client pour affichage, texte
     fixe du programme, jamais via le coach).
+
+    Issue #166 : plusieurs lignes PGN peuvent correspondre à cette position
+    — finale_demos.lister_lignes_demo renvoie toutes les lignes (valides ou
+    non), finale_demos.choisir_ligne_demo retient celle demandée par le
+    client (data["ligne_demo"], nom de fichier PARMI CETTE LISTE, jamais un
+    chemin) ou, à défaut (absent, nom inconnu, nom d'une ligne invalide),
+    la première ligne valide (ordre alphabétique, comportement d'avant
+    cette issue). Le message de source (point 4) indique alors le titre de
+    la ligne effectivement jouée.
 
     Issue #164, point 5 : une position posée (finale_start_position) n'a
     pas d'entrée dans data/finales.json, donc pas de `finale_id` à
@@ -4722,17 +4750,21 @@ def on_finale_demo_start(data):
     _finale_demo_history = []
     _finale_demo_cursor = 0
 
-    pgn_path = finale_demos.trouver_pgn_demo(board)
-    if pgn_path is not None:
+    lignes = finale_demos.lister_lignes_demo(board)
+    ligne_choisie = finale_demos.choisir_ligne_demo(lignes, (data or {}).get("ligne_demo"))
+    if ligne_choisie is not None:
+        pgn_path = Path(config.FINALE_DEMOS_DIR) / ligne_choisie["fichier"]
         pgn_moves = finale_demos.charger_ligne_demo(pgn_path, board)
     else:
         pgn_moves = None
     if pgn_moves is not None:
         _finale_demo_source = "pgn"
         _finale_demo_pgn_moves = pgn_moves
+        titre_ligne = ligne_choisie["titre"]
     else:
-        _finale_demo_source = "stockfish_pgn_invalide" if pgn_path is not None else "stockfish_pas_de_pgn"
+        _finale_demo_source = "stockfish_pgn_invalide" if lignes else "stockfish_pas_de_pgn"
         _finale_demo_pgn_moves = None
+        titre_ligne = None
 
     emit("finale_demo_started", {
         "fen": board.fen(),
@@ -4740,7 +4772,9 @@ def on_finale_demo_start(data):
         "nom": _finale_nom,
         "description": _finale_description,
         "king_restricted_squares": _finale_restricted_king_squares(board, _finale_camp_perdant),
-        "demo_source_message": _finale_demo_source_message(),
+        "demo_source_message": _finale_demo_source_message(titre_ligne),
+        "lignes_demo": lignes,
+        "ligne_demo_fichier": ligne_choisie["fichier"] if ligne_choisie is not None else None,
     })
 
 
@@ -4898,6 +4932,7 @@ def on_finale_demo_stop(_data):
         "game_over": game_over_info is not None,
         "game_over_info": game_over_info,
         "king_restricted_squares": _finale_restricted_king_squares(board, _finale_camp_perdant),
+        "lignes_demo": _finale_lignes_demo_pour_client(board),
     })
 
 

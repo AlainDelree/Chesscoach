@@ -69,6 +69,22 @@ let finaleDemoCoupsJoues = 0; // nombre de demi-coups joués dans la démonstrat
 // ligne d'état (updateFinaleStatus) tant que finaleDemoActive est vrai —
 // inchangé pendant toute la démonstration, y compris après "Coup précédent".
 let finaleDemoSourceMessage = null;
+// Issue #166 : lignes de démonstration disponibles pour la position
+// courante (finale_started/finale_demo_started/finale_demo_stopped,
+// data.lignes_demo — même forme que renvoyée par finale_demos.lister_lignes_demo
+// côté serveur), valides et invalides confondues — _finalePopulateDemoLigneSelect
+// filtre les valides pour peupler le menu. finaleDemoLigneChoisie : nom de
+// fichier mémorisé pour la finale en cours (reste tel quel jusqu'à ce
+// qu'Alain change explicitement de ligne, ou qu'une NOUVELLE finale/position
+// soit chargée — voir socket.on("finale_started") qui le remet à null).
+// finaleDemoBaseFen : FEN de départ de la démonstration ACTUELLEMENT en
+// cours (figée au premier "Voir une démonstration", jamais celle, plus
+// avancée, de finaleGame une fois la démonstration en cours) — réutilisée
+// telle quelle pour relancer la démonstration depuis le début avec une
+// autre ligne (onFinaleDemoLigneChange ci-dessous).
+let finaleDemoLignes = [];
+let finaleDemoLigneChoisie = null;
+let finaleDemoBaseFen = null;
 
 // ── Issue #156 : trois cases "Hachures" / "Indice : coup à jouer" /
 // "Montrer le coup que j'aurais dû jouer" ───────────────────────────────────
@@ -364,6 +380,53 @@ function updateFinaleDemoToggleButton() {
   btn.textContent = finaleDemoActive ? "Arrêter la démonstration" : "Voir une démonstration";
 }
 
+// Issue #166, point 2 : menu "Ligne" à côté de "Voir une démonstration" —
+// peuplé depuis finaleDemoLignes (reçu dans finale_started/
+// finale_demo_started/finale_demo_stopped), masqué tant qu'il y a moins de
+// deux lignes VALIDES pour la position courante (une seule ligne, ou
+// aucune : rien ne change, comportement d'avant cette issue). Les lignes
+// invalides (signalées à part côté serveur, point 1) n'apparaissent jamais
+// dans ce menu — seulement dans le journal serveur, comme avant.
+function _finalePopulateDemoLigneSelect() {
+  const wrapEl = document.getElementById("finale-demo-ligne-wrap");
+  const selectEl = document.getElementById("finale-demo-ligne-select");
+  if (!wrapEl || !selectEl) return;
+  const valides = finaleDemoLignes.filter((l) => l.valide);
+  if (valides.length < 2) {
+    wrapEl.style.display = "none";
+    selectEl.innerHTML = "";
+    return;
+  }
+  selectEl.innerHTML = "";
+  valides.forEach((l) => {
+    const opt = document.createElement("option");
+    opt.value = l.fichier;
+    opt.textContent = l.titre;
+    selectEl.appendChild(opt);
+  });
+  // Le choix mémorisé (finaleDemoLigneChoisie) reste valable tant qu'il
+  // correspond encore à une ligne de la liste actuelle — sinon (nouvelle
+  // finale, ou choix jamais fait) on retombe sur la première, en phase
+  // avec finale_demos.choisir_ligne_demo côté serveur.
+  const valeur = valides.some((l) => l.fichier === finaleDemoLigneChoisie)
+    ? finaleDemoLigneChoisie
+    : valides[0].fichier;
+  selectEl.value = valeur;
+  finaleDemoLigneChoisie = valeur;
+  wrapEl.style.display = "inline-flex";
+}
+
+// Issue #166, point 5 : changer de ligne en cours de démonstration relance
+// directement la démonstration depuis le début avec la nouvelle ligne —
+// hors démonstration, ce choix est simplement mémorisé pour le prochain
+// "Voir une démonstration".
+function onFinaleDemoLigneChange() {
+  const selectEl = document.getElementById("finale-demo-ligne-select");
+  if (!selectEl) return;
+  finaleDemoLigneChoisie = selectEl.value;
+  if (finaleDemoActive && !finaleWaiting) startFinaleDemo();
+}
+
 // Issue #40 : la case "Camps inversés" n'est lue qu'au chargement d'une
 // finale (loadSelectedFinale) — la cocher/décocher en cours de partie n'a
 // aucun effet tant qu'on n'a pas rechargé la finale. Grisée dès qu'Alain a
@@ -531,6 +594,12 @@ function loadSelectedFinale(id) {
 
 function startFinaleDemo() {
   const statusEl = document.getElementById("finale-status");
+  // Issue #166, point 5 : si une démonstration est DÉJÀ en cours (Alain
+  // vient de changer de ligne dans le menu), on relance depuis la MÊME
+  // position de départ (finaleDemoBaseFen, figée au premier démarrage),
+  // jamais depuis la position actuelle de finaleGame — déjà avancée par
+  // les coups de la démonstration en cours.
+  const demonstrationDejaEnCours = finaleDemoActive;
   // Issue #164 : une position posée (finaleCurrentIsPose) n'a pas d'entrée
   // de bibliothèque — le serveur retombe alors sur son propre état déjà
   // fixé par finale_start_position (voir app.py on_finale_demo_start),
@@ -579,7 +648,17 @@ function startFinaleDemo() {
   // FEN de départ, comportement inchangé.
   const payload = {};
   if (id) payload.id = id;
-  if (finaleActive && finaleGame) payload.fen = finaleGame.fen();
+  if (demonstrationDejaEnCours && finaleDemoBaseFen) {
+    payload.fen = finaleDemoBaseFen;
+  } else if (finaleActive && finaleGame) {
+    payload.fen = finaleGame.fen();
+  }
+  finaleDemoBaseFen = payload.fen || null;
+  // Issue #166, point 3 : nom de fichier choisi dans le menu "Ligne" (ou
+  // mémorisé d'une démonstration précédente de cette même finale) — le
+  // serveur revalide qu'il figure bien parmi ses propres lignes valides
+  // pour cette position, jamais de confiance dans ce nom.
+  if (finaleDemoLigneChoisie) payload.ligne_demo = finaleDemoLigneChoisie;
   socket.emit("finale_demo_start", payload);
 }
 
@@ -786,6 +865,13 @@ if (typeof socket !== "undefined") {
     if (_finaleCommentWait) { _finaleCommentWait.finish(); _finaleCommentWait = null; }
     finaleCampAlain = data.camp_alain === "noirs" ? "noirs" : "blancs";
     finaleKingRestrictedSquares = data.king_restricted_squares || [];
+    // Issue #166 : nouvelle finale/position chargée — le choix de ligne
+    // mémorisé pour la précédente n'a plus de sens, et la base de reprise
+    // d'une démonstration interrompue non plus.
+    finaleDemoLignes = data.lignes_demo || [];
+    finaleDemoLigneChoisie = null;
+    finaleDemoBaseFen = null;
+    _finalePopulateDemoLigneSelect();
     // Issue #164 : position posée (finale_start_position) ou finale de la
     // bibliothèque (finale_start) — mêmes données reçues ci-dessus, seule
     // l'origine diffère pour "Recommencer"/"Modifier la position"/
@@ -869,6 +955,14 @@ if (typeof socket !== "undefined") {
     finaleDemoSourceMessage = data.demo_source_message || null;
     finaleCampAlain = data.camp_alain === "noirs" ? "noirs" : "blancs";
     finaleKingRestrictedSquares = data.king_restricted_squares || [];
+    // Issue #166 : la liste/le choix effectif (data.ligne_demo_fichier,
+    // null si repli Stockfish) reflètent la position RÉELLEMENT utilisée
+    // par le serveur pour démarrer CETTE démonstration — synchronise le
+    // menu avec la réalité (ex. nom inconnu transmis, retombé sur la
+    // première ligne valide côté serveur).
+    finaleDemoLignes = data.lignes_demo || finaleDemoLignes;
+    if (data.ligne_demo_fichier) finaleDemoLigneChoisie = data.ligne_demo_fichier;
+    _finalePopulateDemoLigneSelect();
     _finaleClearHintEtCoupDu();
     updateFinaleDemoNextButton();
     updateFinaleDemoPrevButton();
@@ -1025,6 +1119,13 @@ if (typeof socket !== "undefined") {
       if (typeof updateSharedControlBar === "function") updateSharedControlBar();
       return;
     }
+    // Issue #166 : défaut corrigé — avant cette issue, "Coup précédent"
+    // n'était regrisé/dégrisé qu'au tout premier appel (updateFinaleDemoPrevButton
+    // ci-dessus, dans la branche data.game_over) et à la toute fin de la
+    // ligne (data.game_over), jamais après un coup "normal" : il restait
+    // donc grisé pendant toute la démonstration PGN jusqu'au mat. Doit être
+    // actif dès qu'au moins un coup a été joué, à tout moment.
+    updateFinaleDemoPrevButton();
     updateFinaleStatus();
   });
 
@@ -1068,6 +1169,13 @@ if (typeof socket !== "undefined") {
     // immédiatement par l'adversaire automatique si c'était son tour sur la
     // position atteinte (voir app.py on_finale_demo_stop).
     finaleDemoActive = false;
+    finaleDemoBaseFen = null;
+    // Issue #166 : la position de jeu normale reprend peut-être plus loin
+    // que la position de départ de la démonstration (coup de l'adversaire
+    // automatique ci-dessous) — la liste de lignes est donc réévaluée pour
+    // cette nouvelle position courante, comme au chargement de la finale.
+    finaleDemoLignes = data.lignes_demo || finaleDemoLignes;
+    _finalePopulateDemoLigneSelect();
     _finaleClearHintEtCoupDu();
     updateFinaleDemoNextButton();
     updateFinaleDemoPrevButton();

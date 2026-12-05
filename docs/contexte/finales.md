@@ -73,32 +73,63 @@ au démarrage (`on_finale_demo_start`), le serveur cherche dans
 `config.FINALE_DEMOS_DIR` (`data/demos/`, dossier du dépôt — committé et
 public, EXCEPTION explicite à la règle `.gitignore` `data/*` plutôt que
 sous `DATA_DIR` comme le reste des données ; voir `data/demos/README.md`
-pour le format attendu) un fichier `*.pgn` dont la position de départ
-correspond à celle de la finale (`finale_demos.trouver_pgn_demo` —
-comparaison UNIQUEMENT sur la disposition des pièces + le trait,
-compteurs de coups ignorés ; plusieurs fichiers correspondants : le
-premier par ordre alphabétique est retenu, signalé dans le journal).
-Trouvé, la ligne est validée coup par coup avec python-chess DEPUIS la
-position de départ réelle de la démonstration
-(`finale_demos.charger_ligne_demo` — jamais depuis la FEN du fichier) ;
-illisible, vide ou contenant un coup illégal, la ligne entière est
-écartée (journal : fichier + numéro du coup fautif) et la démonstration
-retombe sur Stockfish. Aucun PGN n'est fourni par cette issue — Alain les
+pour le format attendu) les fichiers `*.pgn` dont la position de départ
+correspond à celle de la finale (comparaison UNIQUEMENT sur la disposition
+des pièces + le trait, compteurs de coups ignorés). Chaque ligne candidate
+est validée coup par coup avec python-chess DEPUIS la position de départ
+réelle de la démonstration (jamais depuis la FEN du fichier) ; illisible,
+vide ou contenant un coup illégal, elle est écartée (journal : fichier +
+numéro du coup fautif), sans empêcher les autres lignes correspondantes
+d'être proposées. Aucun PGN n'est fourni par cette issue — Alain les
 dépose lui-même, finale par finale ; `data/finales.json` n'est jamais
 modifié pour cette association (aucune entrée à y ajouter).
+
+**Choix de la ligne** (issue #166, `finale_demos.lister_lignes_demo`/
+`choisir_ligne_demo`) : `lister_lignes_demo(board)` renvoie TOUTES les
+lignes correspondant à la position (valides et invalides mélangées, triées
+par nom de fichier), chacune en dict `{fichier, titre, nb_demi_coups,
+valide, raison_invalide}` — `titre` est l'étiquette PGN `Event` si présente
+et non générique (`"?"`), sinon le nom du fichier. `choisir_ligne_demo(lignes,
+fichier_choisi)` retient l'entrée VALIDE dont `fichier` correspond
+exactement à `fichier_choisi` (reçu du client dans `finale_demo_start`,
+champ `ligne_demo`), ou la première valide à défaut (absent, nom inconnu,
+nom d'une ligne invalide, tentative de chemin) — jamais de confiance dans
+un chemin fourni par le client, seulement dans un nom déjà présent dans sa
+propre liste. `trouver_pgn_demo` (ci-dessus, issue #162) reste utilisé tel
+quel par `finale_pgn_import.py` pour la seule question "une démonstration
+existe-t-elle déjà pour cette position ?" (toujours le premier fichier par
+ordre alphabétique, jamais changé par cette issue).
+
+Côté client (`static/finales.js`) : `finale_started`/`finale_demo_started`/
+`finale_demo_stopped` transmettent `lignes_demo` (même forme que
+ci-dessus) pour la position qu'ils viennent de fixer — un menu « Ligne », à
+côté de « Voir une démonstration », n'apparaît QUE s'il y a au moins deux
+lignes VALIDES (`_finalePopulateDemoLigneSelect`), libellé avec leurs
+titres ; une seule ligne (ou aucune) : rien ne change. Le choix
+(`finaleDemoLigneChoisie`) est mémorisé pour la finale en cours (remis à
+`null` par `finale_started`, donc à chaque nouvelle finale/position
+chargée) et transmis dans `finale_demo_start.ligne_demo` ; le serveur
+renvoie dans `finale_demo_started.ligne_demo_fichier` le nom EFFECTIVEMENT
+retenu (`null` en repli Stockfish), pour resynchroniser le menu avec la
+réalité. Changer de ligne pendant que la démonstration tourne
+(`onFinaleDemoLigneChange`) relance directement `startFinaleDemo()` depuis
+la MÊME position de départ que la démonstration en cours
+(`finaleDemoBaseFen`, figée au premier démarrage — jamais la position déjà
+avancée de `finaleGame`).
 
 `_finale_demo_source` ("pgn" / "stockfish_pas_de_pgn" /
 "stockfish_pgn_invalide") détermine à la fois le texte fixe affiché côté
 client (ligne d'état du panneau, tant que la démonstration reste active —
-jamais via le coach/le LLM) et la façon dont `finale_demo_next` choisit un
-coup NEUF : lu dans la ligne PGN déjà validée (`_finale_demo_pgn_moves`,
-aucun appel à Stockfish) en mode "pgn", calculé par
-`engine_manager.get_move_finales` sinon — mêmes boutons/événements/
-hachures/arrêt de démonstration dans les deux cas, le camp qui joue en
-premier étant celui du fichier en mode "pgn". En mode "pgn", la fin de la
-ligne arrête la démonstration même sans mat/pat/nulle détecté
-(`_finale_demo_game_over_info`, message générique de fin de ligne) — le
-mat reste signalé normalement si la ligne s'y termine.
+jamais via le coach/le LLM ; en mode "pgn", ce texte inclut désormais le
+titre de la ligne choisie, issue #166 : `_finale_demo_source_message(titre_ligne)`)
+et la façon dont `finale_demo_next` choisit un coup NEUF : lu dans la ligne
+PGN déjà validée (`_finale_demo_pgn_moves`, aucun appel à Stockfish) en
+mode "pgn", calculé par `engine_manager.get_move_finales` sinon — mêmes
+boutons/événements/hachures/arrêt de démonstration dans les deux cas, le
+camp qui joue en premier étant celui du fichier en mode "pgn". En mode
+"pgn", la fin de la ligne arrête la démonstration même sans mat/pat/nulle
+détecté (`_finale_demo_game_over_info`, message générique de fin de ligne)
+— le mat reste signalé normalement si la ligne s'y termine.
 
 **"Coup précédent"** (issue #162) : `_finale_demo_history` (jamais tronqué)
 porte tous les coups déjà joués une fois dans la démonstration en cours,
@@ -115,7 +146,12 @@ l'historique). "Coup précédent" (`finale_demo_prev`) ne fait que dépiler
 une écriture dans l'historique ; désactivé côté client tant qu'aucun coup
 n'a été joué (`finaleDemoCoupsJoues === 0`), mais PAS par la fin de la
 démonstration (revenir en arrière après coup pour la revoir a un sens,
-contrairement à "Coup suivant"). `finale_demo_stop` remet à zéro tout cet
+contrairement à "Coup suivant"). Défaut corrigé par l'issue #166 :
+`socket.on("finale_demo_move")` doit rappeler `updateFinaleDemoPrevButton()`
+après CHAQUE coup (pas seulement dans sa branche "fin de partie", où c'est
+le seul endroit où il était appelé avant cette issue) — sinon le bouton
+restait grisé toute la ligne et ne se dégrisait qu'au tout dernier coup.
+`finale_demo_stop` remet à zéro tout cet
 état (`_finale_demo_source`/`_finale_demo_pgn_moves`/
 `_finale_demo_history`/`_finale_demo_cursor`) — un retour en arrière n'a
 plus de sens une fois la démonstration arrêtée.

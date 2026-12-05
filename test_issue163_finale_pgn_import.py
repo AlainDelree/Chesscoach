@@ -390,7 +390,13 @@ class TestFinalePgnImportServeur(unittest.TestCase):
         entry = next(e for e in self.app_module.finales.get_finales() if e["nom"] == "Import mat simple")
         self.client.emit("finale_demo_start", {"id": entry["id"]})
         demo_rep = self._evt(self.client.get_received(), "finale_demo_started")["args"][0]
-        self.assertEqual(demo_rep["demo_source_message"], "Démonstration d'après un fichier PGN.")
+        # Issue #166 : le message de source inclut désormais le titre de la
+        # ligne jouée — ici l'étiquette Event écrite par ecrire_pgn_demo
+        # ("Importé — <nom de l'entrée>").
+        self.assertEqual(
+            demo_rep["demo_source_message"],
+            "Démonstration d'après un fichier PGN : Importé — Import mat simple.",
+        )
 
     def test_depart_choisi_a_un_ply_different_de_zero(self):
         self.client.emit("finale_pgn_import_select", {"pgn": PGN_SANS_FEN, "index": 0})
