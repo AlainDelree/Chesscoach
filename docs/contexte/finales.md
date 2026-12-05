@@ -1,4 +1,68 @@
-# Mode "Travail de finales" (issue #10, étoffé par les issues #13/#28/#29/#35-37/#52/#156/#157/#162)
+# Mode "Travail de finales" (issue #10, étoffé par les issues #13/#28/#29/#35-37/#52/#156/#157/#162/#168)
+
+## Organisation de l'écran (issue #168)
+
+Réorganisation d'affichage uniquement (`templates/index.html`/`static/
+board.css`/`static/finales.js`) : aucun événement serveur, calcul, verdict,
+hachure, démonstration, pose ni import n'a changé — tous les identifiants
+déjà utilisés par les tests existants restent valables, y compris
+`#finale-description` (voir plus bas).
+
+**Énoncé de la finale** (`#finale-statement`, DANS `#board-sticky-wrap`,
+juste sous le plateau — même emplacement que `#exercise-statement-line` du
+mode exercice, mutuellement exclusifs) : nom + description en taille de
+lecture normale (0.95-1.1rem), camp d'Alain et trait courant en évidence au-
+dessus. Repliée à 3 lignes si la description est longue (`.finale-statement-
+desc-clamped`), bouton "Lire la suite"/"Réduire" affiché UNIQUEMENT si le
+texte est effectivement tronqué (mesuré après rendu,
+`_finaleRenderStatementDesc`, `finales.js`). Même rendu pour une finale de
+bibliothèque, un mat fourni ou une position posée/importée : tous passent
+par `_finaleSetStatement(nom, description, camp)`, appelée depuis
+`loadSelectedFinale`/`startFinaleDemo` (optimiste, avant la réponse serveur)
+et `socket.on("finale_started"/"finale_demo_started")` (avec les données
+serveur, qui incluent toujours `nom`/`description`, "Position posée"/texte
+neutre par défaut pour une position posée). `#finale-description` (panneau
+de contrôle du mode finale) reste la SEULE source de vérité manipulée par le
+reste du code (`askFinaleCoach`, `coachWaitBegin`, `finale_error`
+"timeout"...) — `_finaleSetStatement` la tient à jour en même temps, mais
+elle est désormais masquée visuellement (`display:none`, remplacée à
+l'écran par `#finale-statement`). Le message d'annonce du coach au
+chargement ("Finale X chargée."/"Démonstration X chargée...") ne répète
+plus la description (doublon supprimé, issue #168) — seul `#finale-
+statement` la porte désormais.
+
+**Panneau coach repliable** (`#coach-drawer-panel`) : en mode finale
+UNIQUEMENT, un bouton de bascule (`#coach-drawer-toggle-btn`, masqué/inactif
+dans tous les autres modes) replie/déplie le contenu (fil de discussion/
+zone de saisie/tableau "Lignes du coach"/`#mobile-analysis-slot`) via la
+classe `coach-drawer-collapsed` — l'en-tête (titre, "Commenter chaque
+coup", "Effacer", bouton de bascule) reste toujours visible, formant le
+bandeau qu'on touche pour rouvrir (`coachDrawerToggle()`, `board.js`).
+Replié par défaut en mode finale (mémorisé par appareil, clé localStorage
+`chesscoach_finale_coach_drawer_replie`, repli silencieux try/catch si
+indisponible) ; redéplié automatiquement, sans modifier la préférence
+mémorisée, dès que le coach répond réellement (`_coachDrawerExpandOnResponse`,
+appelée depuis `_coachRenderBubble` avec le même filtre que le plateau
+réduit mobile — jamais pour "je joue ..."/l'annonce de chargement). Seul
+point d'entrée qui active/désactive ce mécanisme : `_coachDrawerApplyForMode(mode)`
+(`board.js`), appelée par `setActiveMode()` (`controls.js`) à chaque
+changement de mode — toujours déplié et bouton masqué pour tout mode autre
+que `"finale"`, comportement de ces autres modes strictement inchangé.
+
+**Trois groupes visibles et étiquetés** dans `#finale-extra-controls`
+("Jouer"/"Démonstration"/"Aides", `.finale-group-label`) + un menu repliable
+"Ajouter une position" (`#finale-add-position-menu`, fermé par défaut,
+`toggleFinaleAddPositionMenu()`) qui regroupe les actions rares "Importer un
+PGN"/"Poser une position" (boutons/panneaux/logique inchangés, issues #163/
+#164). "Modifier la position"/"Enregistrer dans une liste" restent dans le
+groupe "Jouer" (concernent la position ACTIVE, pas une à ajouter) :
+`openFinalePosePanel()` (`finale_pose.js`) et `openFinalePgnImportPanel()`
+(`finale_pgn_import.js`) appellent `_finaleEnsureAddPositionMenuOpen()`
+(`finales.js`) pour garder le menu déplié tant que leur panneau — qui, lui,
+vit toujours DANS ce menu — doit rester atteignable. "Camps inversés" (reste
+dans `#finale-picker-row`, inchangé) a désormais une aide visible en plus de
+l'infobulle existante (`#finale-inverser-camps-aide`) quand elle est
+désactivée pour une position posée.
 
 ## Fonctionnement actuel
 

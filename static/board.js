@@ -1312,6 +1312,91 @@ function _coachRenderBubble(role, text, allowPageScroll, extraClass, fiabilite, 
       && typeof _mobileGameOnCoachMessage === "function") {
     _mobileGameOnCoachMessage();
   }
+  // Issue #168, point 3 : en mode finale, le panneau coach se redéplie
+  // automatiquement dès qu'il répond réellement (commentaire d'un coup,
+  // "Demander l'avis du coach", question posée) — même filtre que ci-dessus
+  // (jamais pour "je joue ..."/l'annonce de chargement), de sorte qu'aucun
+  // commentaire ne se perde derrière le bandeau replié. Dépli éphémère,
+  // jamais écrit dans localStorage (préférence d'Alain inchangée : il peut
+  // le replier à nouveau juste après l'avoir lu).
+  if (!isUser && extraClass !== "coach-bubble-auto-move" && extraClass !== "coach-bubble-announce") {
+    _coachDrawerExpandOnResponse();
+  }
+}
+
+// ── Repli/dépli du panneau coach en mode finale (issue #168, point 3) ─────
+// #coach-drawer-panel reste toujours dans le DOM, dans tous les modes — seul
+// son contenu (fil/zone de saisie/tableau "Lignes du coach"/
+// #mobile-analysis-slot) se masque via la classe "coach-drawer-collapsed"
+// (board.css) ; l'en-tête (titre, "Commenter chaque coup", "Effacer", bouton
+// de bascule) reste visible, formant le bandeau qu'on touche pour rouvrir.
+// Visible/actif UNIQUEMENT en mode finale (_coachDrawerApplyForMode, appelée
+// depuis setActiveMode(), controls.js) — les autres modes restent toujours
+// dépliés, comme avant cette issue.
+const COACH_DRAWER_LS_KEY = "chesscoach_finale_coach_drawer_replie";
+
+function _coachDrawerStorageGet(defaultVal) {
+  try {
+    const v = window.localStorage ? localStorage.getItem(COACH_DRAWER_LS_KEY) : null;
+    return v === null ? defaultVal : v === "1";
+  } catch (e) {
+    return defaultVal;
+  }
+}
+
+function _coachDrawerStorageSet(val) {
+  try {
+    if (window.localStorage) localStorage.setItem(COACH_DRAWER_LS_KEY, val ? "1" : "0");
+  } catch (e) { /* repli silencieux, localStorage indisponible (navigation privée, quota...) */ }
+}
+
+function _coachDrawerSetCollapsedClass(collapsed) {
+  const panel = document.getElementById("coach-drawer-panel");
+  const btn = document.getElementById("coach-drawer-toggle-btn");
+  if (panel) panel.classList.toggle("coach-drawer-collapsed", collapsed);
+  if (btn) {
+    btn.textContent = collapsed ? "▸ Déplier le coach" : "▾ Replier le coach";
+    btn.setAttribute("aria-expanded", collapsed ? "false" : "true");
+  }
+}
+
+// Clic sur le bouton de bascule : seule action qui modifie la préférence
+// mémorisée (localStorage), et uniquement si le mode finale est bien actif —
+// un clic théoriquement possible dans un autre mode (bouton alors masqué,
+// jamais atteignable normalement) ne doit pas écrire une préférence pour un
+// mode où elle n'a pas de sens.
+function coachDrawerToggle() {
+  const panel = document.getElementById("coach-drawer-panel");
+  if (!panel) return;
+  const collapsed = !panel.classList.contains("coach-drawer-collapsed");
+  _coachDrawerSetCollapsedClass(collapsed);
+  if (typeof activeMode !== "undefined" && activeMode === "finale") {
+    _coachDrawerStorageSet(collapsed);
+  }
+}
+
+// Dépli éphémère sur une vraie réponse du coach (voir _coachRenderBubble
+// ci-dessus) — sans effet hors mode finale (le bouton/la classe n'existent
+// alors pas, _coachDrawerApplyForMode garde toujours le panneau déplié).
+function _coachDrawerExpandOnResponse() {
+  if (typeof activeMode === "undefined" || activeMode !== "finale") return;
+  _coachDrawerSetCollapsedClass(false);
+}
+
+// Appelée depuis setActiveMode() (controls.js) à chaque changement de mode —
+// seul point d'entrée qui décide si le bouton de bascule existe pour ce mode
+// et, en mode finale, restaure l'état replié/déplié mémorisé (replié par
+// défaut, issue #168 point 3). Pour tout autre mode : bouton masqué, panneau
+// toujours déplié, comme avant cette issue.
+function _coachDrawerApplyForMode(mode) {
+  const btn = document.getElementById("coach-drawer-toggle-btn");
+  if (mode === "finale") {
+    if (btn) btn.style.display = "";
+    _coachDrawerSetCollapsedClass(_coachDrawerStorageGet(true));
+  } else {
+    if (btn) btn.style.display = "none";
+    _coachDrawerSetCollapsedClass(false);
+  }
 }
 
 // Même lien que le "Coût API" de l'en-tête (issue #54) — la Console est

@@ -49,6 +49,10 @@ function toggleFinalePgnImportPanel() {
 function openFinalePgnImportPanel() {
   const panel = document.getElementById("finale-pgn-import-panel");
   if (panel) panel.style.display = "flex";
+  // Issue #168, point 4 : voir le commentaire équivalent dans
+  // openFinalePosePanel (finale_pose.js) — garde le menu "Ajouter une
+  // position" déplié tant que ce panneau est affiché.
+  if (typeof _finaleEnsureAddPositionMenuOpen === "function") _finaleEnsureAddPositionMenuOpen();
   const board = document.getElementById("board");
   if (board) board.classList.add("finale-pgn-import-preview");
   const step2 = document.getElementById("finale-pgn-import-step2");

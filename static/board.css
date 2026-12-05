@@ -965,3 +965,133 @@
   cursor: pointer;
 }
 .coach-line-play-btn.playing { background: var(--cc-neutral-800); }
+
+/* ── Énoncé de la finale (issue #168) ──────────────────────────────────────
+   Encart bien visible au-dessus/à côté du plateau (#finale-statement,
+   templates/index.html, DANS #board-sticky-wrap) : nom + description en
+   taille de lecture normale (--cc-text, 0.95rem — nettement plus grand que
+   l'ancien #finale-description, 0.78rem muted, repéré par Alain comme
+   illisible), trait/camp d'Alain en évidence au-dessus. Rempli par
+   _finaleSetStatement()/_finaleUpdateStatementTrait() (static/finales.js). */
+.finale-statement {
+  width: 100%;
+  box-sizing: border-box;
+  background: var(--cc-surface);
+  border-radius: var(--cc-radius-lg);
+  padding: 10px 14px;
+  margin-top: 4px;
+  text-align: left;
+}
+.finale-statement-top {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  align-items: baseline;
+  font-size: 0.82rem;
+  margin-bottom: 4px;
+}
+.finale-statement-camp { color: var(--cc-accent-strong); font-weight: 700; }
+.finale-statement-trait { color: var(--cc-text-muted); font-weight: 600; }
+.finale-statement-nom {
+  font-family: var(--cc-font-heading);
+  font-weight: 400;
+  font-size: 1.1rem;
+  color: var(--cc-text);
+  margin-bottom: 4px;
+}
+.finale-statement-desc {
+  font-size: 0.95rem;
+  line-height: 1.45;
+  color: var(--cc-text);
+  white-space: pre-wrap;
+}
+/* Repli (point 2 de l'issue) : 3 lignes visibles, jamais de micro-caractères
+   — le bouton "Lire la suite" n'apparaît que si _finaleRenderStatementDesc()
+   (finales.js) détecte un texte réellement tronqué. */
+.finale-statement-desc.finale-statement-desc-clamped {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.finale-statement-more-btn {
+  margin-top: 4px;
+  padding: 4px 12px;
+  font-size: 0.78rem;
+  min-height: 0;
+}
+
+/* ── Groupes de commandes du mode finale (issue #168) ──────────────────────
+   "Jouer" / "Démonstration" / "Aides" + menu repliable "Ajouter une
+   position" (#finale-extra-controls, templates/index.html) — regroupement
+   visuel uniquement, aucune logique changée (voir docs/contexte/finales.md). */
+.finale-group { margin-bottom: 12px; }
+.finale-group:last-child { margin-bottom: 0; }
+.finale-group-label {
+  font-family: var(--cc-font-heading);
+  font-weight: 400;
+  font-size: 0.85rem;
+  color: var(--cc-accent-strong);
+  margin: 0 0 6px;
+}
+/* Cases "Aides" (issue #168, point 5) : cibles de clic plus confortables
+   qu'avant (0.78rem, gap:2px) — un seul bloc visuel par case, espacé
+   régulièrement. */
+#finale-aide-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+#finale-aide-controls label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 2px;
+  font-size: 0.88rem;
+  min-height: 32px;
+}
+#finale-aide-controls input[type="checkbox"] {
+  width: 19px;
+  height: 19px;
+  flex-shrink: 0;
+}
+/* Aide courte et visible pour "Camps inversés" désactivée (point 5) — en
+   plus de l'infobulle existante (title), jamais à sa place seule. */
+.finale-inverser-camps-aide {
+  font-size: 0.78rem;
+  color: var(--cc-text-muted);
+  margin: 2px 0 0 26px;
+}
+
+/* ── Menu repliable "Ajouter une position" (issue #168, point 4) ──────────
+   Regroupe les actions rares "Importer un PGN"/"Poser une position",
+   fermé par défaut — mêmes boutons/panneaux qu'avant, seulement rangés
+   derrière ce bascule commun (toggleFinaleAddPositionMenu, finales.js). */
+#finale-add-position-menu {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 8px;
+  padding: 10px;
+  border: 1px solid var(--cc-border, #555);
+  border-radius: var(--cc-radius-md);
+}
+
+/* ── Repli/dépli du panneau Coach en mode finale (issue #168, point 3) ─────
+   #coach-drawer-panel garde sa structure : seul le contenu (fil de
+   discussion/zone de saisie/tableau "Lignes du coach"/#mobile-analysis-slot)
+   se masque, l'en-tête (titre/case "Commenter chaque coup"/"Effacer"/bouton
+   de bascule) reste visible — c'est ce bandeau qu'on touche pour rouvrir le
+   panneau (coachDrawerToggle(), static/board.js). Sans effet hors mode
+   finale (classe jamais posée ailleurs, cf. _coachDrawerApplyForMode). */
+.coach-drawer-collapsed #coach-history,
+.coach-drawer-collapsed .coach-input-row,
+.coach-drawer-collapsed #game-coach-lines,
+.coach-drawer-collapsed #mobile-analysis-slot {
+  display: none;
+}
+#coach-drawer-toggle-btn {
+  padding: 4px 12px;
+  font-size: 0.78rem;
+  min-height: 0;
+}

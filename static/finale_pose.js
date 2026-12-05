@@ -101,6 +101,12 @@ function toggleFinalePosePanel() {
 function openFinalePosePanel(prefillFen, prefillCampAlain) {
   const panel = document.getElementById("finale-pose-panel");
   if (panel) panel.style.display = "flex";
+  // Issue #168, point 4 : #finale-pose-panel vit désormais DANS le menu
+  // repliable "Ajouter une position" (finales.js) — le rouvrir ici couvre
+  // aussi bien le clic sur "Poser une position" (menu déjà ouvert par
+  // l'utilisateur) que "Modifier la position" (groupe "Jouer", menu
+  // potentiellement encore fermé).
+  if (typeof _finaleEnsureAddPositionMenuOpen === "function") _finaleEnsureAddPositionMenuOpen();
 
   // Issue #164, point 4 (persistance ENTRE sessions, facultative) : un
   // appel sans argument (bouton "Poser une position", pas "Modifier la

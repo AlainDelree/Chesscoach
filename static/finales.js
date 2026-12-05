@@ -67,6 +67,12 @@ let finaleMoveAwaitingFen = null;
 // finale_demo_stopped, qui n'appellent jamais le coach).
 let _finaleCommentPending = false;
 let _finaleCommentWait    = null;
+// Énoncé de la finale (issue #168) : description complète mémorisée à part
+// (jamais tronquée), pour que toggleFinaleStatementDesc() puisse revenir au
+// texte intégral après un repli — #finale-statement-desc lui-même ne garde
+// que ce qui est affiché à l'instant (clampé ou non, cf. board.css).
+let _finaleStatementDescFull = "";
+let _finaleStatementExpanded = false;
 let finaleDemoActive  = false; // démonstration en cours (issue #28) : Stockfish joue les deux camps
 let finaleKingRestrictedSquares = []; // cases algébriques hachurées (issue #28)
 let finaleDemoCoupsJoues = 0; // nombre de demi-coups joués dans la démonstration en cours (issue #29, contexte coach)
@@ -446,6 +452,14 @@ function onFinaleDemoLigneChange() {
 function setFinaleInverserCampsDisabled(disabled) {
   const cb = document.getElementById("finale-inverser-camps");
   if (cb) cb.disabled = disabled;
+  // Issue #168, point 5 : efface l'aide visible posée par socket.on(
+  // "finale_started") dès qu'une nouvelle sélection redémarre un chargement
+  // (loadSelectedFinale) — remise à jour par ce même handler une fois la
+  // réponse reçue.
+  if (!disabled) {
+    const aideEl = document.getElementById("finale-inverser-camps-aide");
+    if (aideEl) aideEl.style.display = "none";
+  }
 }
 
 // ── Issue #167 : généralise "Reprendre mon coup" (un seul niveau,
@@ -700,13 +714,12 @@ function restartCurrentFinale() {
 }
 
 function loadSelectedFinale(id) {
-  const descEl = document.getElementById("finale-description");
   if (!id) {
-    if (descEl) descEl.textContent = "";
+    _finaleSetStatement("", "", null);
     return;
   }
   const entry = finaleList.find((f) => f.id === id);
-  if (descEl) descEl.textContent = entry ? entry.description : "";
+  _finaleSetStatement(entry ? entry.nom : "", entry ? entry.description : "", null);
 
   ensureModeSwitchClean("finale");
   // Nouvelle partie (issue #64) : l'historique du chat envoyé à l'API repart
@@ -760,8 +773,7 @@ function startFinaleDemo() {
       return;
     }
     const entry = finaleList.find((f) => f.id === id);
-    const descEl = document.getElementById("finale-description");
-    if (descEl) descEl.textContent = entry ? entry.description : "";
+    _finaleSetStatement(entry ? entry.nom : "", entry ? entry.description : "", null);
   }
 
   ensureModeSwitchClean("finale");
@@ -807,6 +819,28 @@ function startFinaleDemo() {
   // pour cette position, jamais de confiance dans ce nom.
   if (finaleDemoLigneChoisie) payload.ligne_demo = finaleDemoLigneChoisie;
   socket.emit("finale_demo_start", payload);
+}
+
+// ── Menu "Ajouter une position" (issue #168, point 4) ───────────────────
+// Regroupe les deux actions rares "Importer un PGN"/"Poser une position"
+// (déjà repliables chacune de leur côté depuis les issues #163/#164) sous un
+// seul bascule commun, fermé par défaut — aucune logique changée dans
+// finale_pgn_import.js/finale_pose.js, qui continuent de n'agir que sur leur
+// propre panneau. "Modifier la position" (groupe "Jouer") rouvre
+// #finale-pose-panel directement (openFinalePosePanel, finale_pose.js) sans
+// passer par ce bouton : _finaleEnsureAddPositionMenuOpen(), appelée par
+// openFinalePosePanel ET openFinalePgnImportPanel, garde ce menu déplié dans
+// les deux cas pour que le panneau concerné reste atteignable à l'écran.
+function toggleFinaleAddPositionMenu() {
+  const menu = document.getElementById("finale-add-position-menu");
+  if (!menu) return;
+  const ouvert = menu.style.display !== "none" && menu.style.display !== "";
+  menu.style.display = ouvert ? "none" : "flex";
+}
+
+function _finaleEnsureAddPositionMenuOpen() {
+  const menu = document.getElementById("finale-add-position-menu");
+  if (menu) menu.style.display = "flex";
 }
 
 // Issue #35 : bouton à bascule "Voir une démonstration"/"Arrêter la
@@ -925,6 +959,79 @@ function updateFinaleStatus() {
     text += ` — ${finaleDemoSourceMessage}`;
   }
   statusEl.textContent = text;
+  _finaleUpdateStatementTrait();
+}
+
+// ── Énoncé de la finale (issue #168) ────────────────────────────────────
+// #finale-description (ci-dessus/ci-dessous) reste la SEULE source de
+// vérité manipulée par le reste du code (askFinaleCoach, coachWaitBegin,
+// finale_error "timeout"...) — identifiant et contenu inchangés, pour que
+// tout le câblage/les tests existants restent valables. _finaleSetStatement
+// la tient à jour ET recopie nom/description dans l'encart visible
+// #finale-statement (templates/index.html, DANS #board-sticky-wrap, taille
+// de lecture normale) — appelée partout où #finale-description était
+// jusqu'ici écrite directement (loadSelectedFinale, startFinaleDemo,
+// finale_started, finale_demo_started).
+function _finaleSetStatement(nom, description, camp) {
+  const descElHidden = document.getElementById("finale-description");
+  if (descElHidden) descElHidden.textContent = description || "";
+
+  const wrap = document.getElementById("finale-statement");
+  if (!wrap) return;
+  if (!nom && !description) {
+    wrap.style.display = "none";
+    return;
+  }
+  const nomEl = document.getElementById("finale-statement-nom");
+  if (nomEl) nomEl.textContent = nom || "";
+  const campEl = document.getElementById("finale-statement-camp");
+  if (campEl) campEl.textContent = camp ? `Vous jouez les ${camp === "noirs" ? "Noirs" : "Blancs"}` : "";
+  _finaleStatementDescFull = description || "";
+  _finaleStatementExpanded = false;
+  _finaleRenderStatementDesc();
+  wrap.style.display = "block";
+  _finaleUpdateStatementTrait();
+}
+
+// Rendu du texte (repli à 3 lignes par défaut, board.css) + bouton "Lire la
+// suite" — affiché UNIQUEMENT si le texte est effectivement tronqué (mesuré
+// après rendu, requestAnimationFrame : scrollHeight/clientHeight ne sont
+// fiables qu'une fois la classe de repli appliquée et la mise en page faite).
+function _finaleRenderStatementDesc() {
+  const descEl = document.getElementById("finale-statement-desc");
+  const moreBtn = document.getElementById("finale-statement-more-btn");
+  if (!descEl) return;
+  descEl.textContent = _finaleStatementDescFull;
+  descEl.classList.toggle("finale-statement-desc-clamped", !_finaleStatementExpanded);
+  if (!moreBtn) return;
+  if (_finaleStatementExpanded) {
+    moreBtn.textContent = "Réduire";
+    moreBtn.style.display = "";
+    return;
+  }
+  moreBtn.style.display = "none";
+  requestAnimationFrame(() => {
+    if (_finaleStatementExpanded) return; // repli entre-temps annulé par un nouveau clic
+    const tronque = descEl.scrollHeight > descEl.clientHeight + 1;
+    moreBtn.textContent = "Lire la suite";
+    moreBtn.style.display = tronque ? "" : "none";
+  });
+}
+
+function toggleFinaleStatementDesc() {
+  _finaleStatementExpanded = !_finaleStatementExpanded;
+  _finaleRenderStatementDesc();
+}
+
+// Trait courant (camp qui doit jouer) — changeant à chaque coup,
+// contrairement au nom/à la description : mis à jour depuis
+// updateFinaleStatus() (déjà appelée après chaque coup/retour/démonstration,
+// tous modes confondus), jamais par _finaleSetStatement seule.
+function _finaleUpdateStatementTrait() {
+  const traitEl = document.getElementById("finale-statement-trait");
+  if (!traitEl) return;
+  if (!finaleActive || !finaleGame) { traitEl.textContent = ""; return; }
+  traitEl.textContent = finaleGame.turn() === "w" ? "Trait aux Blancs" : "Trait aux Noirs";
 }
 
 function finaleIsAlainTurn() {
@@ -1040,10 +1147,17 @@ if (typeof socket !== "undefined") {
     if (inverserCb) {
       if (finaleCurrentIsPose) inverserCb.disabled = true;
       const inverserLabel = inverserCb.closest("label");
+      const inverserAideTexte = "Sans effet pour une position posée : le camp d'Alain est déjà choisi directement dans le panneau de pose.";
       if (inverserLabel) {
-        inverserLabel.title = finaleCurrentIsPose
-          ? "Sans effet pour une position posée : le camp d'Alain est déjà choisi directement dans le panneau de pose."
-          : "";
+        inverserLabel.title = finaleCurrentIsPose ? inverserAideTexte : "";
+      }
+      // Issue #168, point 5 : la même explication, mais en texte visible
+      // (pas seulement une infobulle) — affichée juste sous "Camps inversés"
+      // tant que la case reste désactivée.
+      const aideEl = document.getElementById("finale-inverser-camps-aide");
+      if (aideEl) {
+        aideEl.textContent = finaleCurrentIsPose ? inverserAideTexte : "";
+        aideEl.style.display = finaleCurrentIsPose ? "" : "none";
       }
     }
     if (typeof _finalePoseOnLaunched === "function") _finalePoseOnLaunched(finaleCurrentIsPose);
@@ -1058,8 +1172,12 @@ if (typeof socket !== "undefined") {
     updateFinaleReculerButton();
     setActiveMode("finale");
 
-    const descEl = document.getElementById("finale-description");
-    if (descEl && data.description) descEl.textContent = data.description;
+    // Même rendu pour une finale de bibliothèque, un mat fourni ou une
+    // position posée/importée (issue #168, point 2) : data.nom/
+    // data.description viennent toujours du même événement finale_started,
+    // "Position posée"/description neutre par défaut côté serveur pour une
+    // position posée (voir docs/contexte/finales.md).
+    _finaleSetStatement(data.nom, data.description, finaleCampAlain);
 
     _boardFlipped = (finaleCampAlain === "noirs");
     buildBoard();
@@ -1079,8 +1197,11 @@ if (typeof socket !== "undefined") {
     // extraClass "coach-bubble-announce" (issue #95, point 5) : message
     // d'annonce envoyé par l'application au démarrage, pas une réponse à une
     // demande d'Alain — ne doit jamais à lui seul déclencher le plateau
-    // réduit mobile (cf. _coachRenderBubble, board.js).
-    _coachRenderBubble("assistant", `Finale "${data.nom}" chargée. ${data.description || ""}`, false, "coach-bubble-announce", null, { mode_origine: "finales" });
+    // réduit mobile (cf. _coachRenderBubble, board.js). Issue #168, point 3 :
+    // ne répète plus la description (désormais dans l'encart #finale-statement,
+    // toujours visible près du plateau) — évite le doublon de texte signalé
+    // par Alain à chaque chargement.
+    _coachRenderBubble("assistant", `Finale "${data.nom}" chargée.`, false, "coach-bubble-announce", null, { mode_origine: "finales" });
   });
 
   socket.on("finale_demo_started", (data) => {
@@ -1128,8 +1249,7 @@ if (typeof socket !== "undefined") {
     updateFinaleReculerButton();
     setActiveMode("finale");
 
-    const descEl = document.getElementById("finale-description");
-    if (descEl && data.description) descEl.textContent = data.description;
+    _finaleSetStatement(data.nom, data.description, finaleCampAlain);
 
     _boardFlipped = (finaleCampAlain === "noirs");
     buildBoard();
@@ -1141,8 +1261,9 @@ if (typeof socket !== "undefined") {
     updateFinaleStatus();
 
     // extraClass "coach-bubble-announce" (issue #95, point 5) : voir
-    // commentaire équivalent ci-dessus (finale_started).
-    _coachRenderBubble("assistant", `Démonstration "${data.nom}" chargée — Stockfish joue les deux camps, un demi-coup à la fois ("Coup suivant"). ${data.description || ""}`, false, "coach-bubble-announce", null, { mode_origine: "finales" });
+    // commentaire équivalent ci-dessus (finale_started). Issue #168, point 3 :
+    // ne répète plus la description, déjà visible dans #finale-statement.
+    _coachRenderBubble("assistant", `Démonstration "${data.nom}" chargée — Stockfish joue les deux camps, un demi-coup à la fois ("Coup suivant").`, false, "coach-bubble-announce", null, { mode_origine: "finales" });
   });
 
   socket.on("finale_stockfish_move", (data) => {

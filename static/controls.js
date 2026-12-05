@@ -84,6 +84,10 @@ function setActiveMode(mode) {
   updateSharedControlBar();
   updateReviewControlsEnabled();
   renderHistory(reviewIdx);
+  // Issue #168, point 3 : réplie/déplie le panneau coach selon le mode —
+  // bouton de bascule visible et préférence mémorisée (localStorage)
+  // UNIQUEMENT en mode finale, toujours déplié ailleurs (board.js).
+  if (typeof _coachDrawerApplyForMode === "function") _coachDrawerApplyForMode(mode);
   // Masque immédiatement le tableau "Lignes du coach" des modes de partie/
   // revue (issue #68) au passage vers exercice/éditeur, même si des lignes
   // restaient affichées d'un mode précédent pas encore réinitialisé.

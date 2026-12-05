@@ -1757,6 +1757,31 @@
              panneau du coach, une fois celui-ci rempli de messages. Masquée
              en dehors du mode exercice et tant qu'aucun exercice n'est actif. -->
         <div id="exercise-statement-line" style="display:none; font-size:0.82rem; font-weight:600; color:var(--cc-text); text-align:center; padding:4px 6px;"></div>
+        <!-- Énoncé de la finale (issue #168) : nom + description de la
+             finale/du mat chargé(e) (ou de la position posée/importée, même
+             rendu, "nom"/"description" neutres fournis par le serveur dans
+             le même événement finale_started — voir docs/contexte/finales.md),
+             en taille de lecture normale (contrairement à l'ancien
+             #finale-description, resté dans le DOM ci-dessous à l'identique
+             pour tout le code/les tests existants, mais masqué visuellement
+             et recopié ici par _finaleSetStatement(), finales.js). Repliable
+             si la description est longue (_finaleRenderStatementDesc, bouton
+             "Lire la suite" apparu seulement si le texte est effectivement
+             tronqué). Placé ici, DANS #board-sticky-wrap, pour rester visible
+             sans défiler juste sous le plateau sur mobile comme sur grand
+             écran — même emplacement que #exercise-statement-line ci-dessus,
+             mutuellement exclusifs (modes différents). -->
+        <div id="finale-statement" class="finale-statement" style="display:none;">
+          <div class="finale-statement-top">
+            <span id="finale-statement-camp" class="finale-statement-camp"></span>
+            <span id="finale-statement-trait" class="finale-statement-trait"></span>
+          </div>
+          <div id="finale-statement-nom" class="finale-statement-nom"></div>
+          <div class="finale-statement-desc-wrap">
+            <div id="finale-statement-desc" class="finale-statement-desc"></div>
+            <button type="button" id="finale-statement-more-btn" class="finale-statement-more-btn" onclick="toggleFinaleStatementDesc()" style="display:none;">Lire la suite</button>
+          </div>
+        </div>
         <!-- Issue #69 point 4 : barre Stop/"Revenir à la partie" pour la
              lecture d'une ligne du tableau "Lignes du coach" des modes de
              partie/revue — remplie par _updateBoardLinesCommandBar()
@@ -2094,6 +2119,15 @@
         </div>
 
         <div class="mode-tab-panel" id="tab-panel-finale">
+          <!-- Réorganisation de l'écran du mode finale (issue #168) : trois
+               groupes visibles et étiquetés ("Jouer"/"Démonstration"/
+               "Aides") + un menu repliable "Ajouter une position" pour les
+               actions rares (import PGN/pose) — voir docs/contexte/finales.md.
+               Aucun identifiant/événement existant renommé ; seul
+               #finale-description change d'apparence (masqué, remplacé à
+               l'écran par l'encart #finale-statement, DANS #board-sticky-wrap
+               — voir plus haut dans ce fichier). -->
+          <div class="finale-group-label">Jouer</div>
           <!-- #finale-picker-row (issue #77 point 6) : le sélecteur de
                position-type ET "Camps inversés" (lu au moment du choix, cf.
                loadSelectedFinale(), finales.js) sont les seuls contrôles
@@ -2128,171 +2162,228 @@
                 <option value="">— Choisir un mat —</option>
               </select>
             </div>
-            <label style="font-size:0.78rem;">
-              <input type="checkbox" id="finale-inverser-camps">
+            <label style="font-size:0.88rem; min-height:32px; display:flex; align-items:center; gap:8px;">
+              <input type="checkbox" id="finale-inverser-camps" style="width:19px; height:19px;">
               Camps inversés (je joue la défense)
             </label>
+            <!-- Aide courte et visible (point 5 de l'issue) quand la case
+                 est désactivée (position posée, cf. socket.on("finale_started"),
+                 finales.js) — en plus de l'infobulle "title" déjà posée sur
+                 ce <label>, jamais à sa place seule. -->
+            <span id="finale-inverser-camps-aide" class="finale-inverser-camps-aide" style="display:none;"></span>
           </div>
           <!-- #finale-extra-controls (issue #70 point 8, même choix que
                #free-extra-controls ci-dessus) : ce qui reste n'a de sens que
                pendant/après une finale déjà chargée (recommencer, démo,
                statut) — pas besoin d'y accéder pour démarrer. -->
           <div id="finale-extra-controls">
-            <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
-              <button type="button" id="finale-restart-btn" onclick="restartCurrentFinale()">Recommencer cette finale</button>
-              <!-- "Reculer d'un coup complet" (issue #167) : généralise
-                   "Reprendre mon coup" (bouton partagé, barre "Contrôles du
-                   mode actif") — répétable, revient avant le dernier coup
-                   d'Alain restant dans l'historique, jusqu'à la position de
-                   départ de la finale (jamais avant). Masqué hors mode
-                   finale/en démonstration (où "Coup précédent" fait déjà ce
-                   travail) et grisé sans coup à défaire —
-                   updateFinaleReculerButton(), finales.js. Revenir à un
-                   coup PRÉCIS se fait par clic direct sur ce coup dans
-                   l'historique (board.js, renderHistory). -->
-              <button type="button" id="finale-reculer-complet-btn" onclick="reculerFinaleCoupComplet()" style="display:none;">Reculer d'un coup complet</button>
-              <!-- "Modifier la position" (issue #164) : uniquement visible
-                   tant qu'une position posée est actuellement active (voir
-                   finale_pose.js, _finalePoseOnLaunched) — revient au mode
-                   pose avec la dernière position lancée, pour la retoucher. -->
-              <button type="button" id="finale-pose-edit-again-btn" onclick="modifierPositionPosee()" style="display:none;">Modifier la position</button>
-            </div>
-            <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap; margin-top:6px;">
-              <button type="button" id="finale-demo-toggle-btn" onclick="toggleFinaleDemo()">Voir une démonstration</button>
-              <!-- Choix de la ligne de démonstration (issue #166) :
-                   masqué par défaut, affiché uniquement quand au moins
-                   deux lignes valides correspondent à la position
-                   courante (_finalePopulateDemoLigneSelect, finales.js) —
-                   avec une seule ligne (ou aucune), rien ne change. -->
-              <span id="finale-demo-ligne-wrap" style="display:none; gap:4px; align-items:center;">
-                <label for="finale-demo-ligne-select" style="font-size:0.78rem; color:var(--cc-text-muted);">Ligne</label>
-                <select id="finale-demo-ligne-select" class="cc-select" onchange="onFinaleDemoLigneChange()"></select>
-              </span>
-              <!-- "Coup précédent" (issue #162) : juste avant "Coup suivant",
-                   même mécanique d'affichage (masqué hors démonstration,
-                   voir updateFinaleDemoPrevButton/finales.js). -->
-              <button type="button" id="finale-demo-prev-btn" onclick="finaleDemoPrev()" style="display:none;">Coup précédent</button>
-              <button type="button" id="finale-demo-next-btn" onclick="finaleDemoNext()" style="display:none;">Coup suivant</button>
-            </div>
-            <!-- Import PGN (issue #163) : bouton + petit panneau, repliable
-                 comme le reste de #finale-extra-controls — voir
-                 static/finale_pgn_import.js. Mise en page en colonne (gap),
-                 contrôles pleine largeur : testé utilisable dès ~360px. -->
-            <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap; margin-top:6px;">
-              <button type="button" id="finale-pgn-import-toggle-btn" onclick="toggleFinalePgnImportPanel()">Importer un PGN</button>
-            </div>
-            <div id="finale-pgn-import-panel" style="display:none; flex-direction:column; gap:6px; margin-top:6px; padding:8px; border:1px solid var(--cc-border, #555); border-radius:6px;">
-              <div id="finale-pgn-import-step1" style="display:flex; flex-direction:column; gap:6px;">
-                <input type="file" id="finale-pgn-import-file" accept=".pgn,text/plain" onchange="onFinalePgnImportFileChange(event)">
-                <textarea id="finale-pgn-import-textarea" placeholder="...ou collez un PGN ici" rows="4" style="width:100%; box-sizing:border-box; font-family:monospace; font-size:0.76rem;"></textarea>
-                <button type="button" id="finale-pgn-import-parse-btn" onclick="finalePgnImportParse()">Analyser le PGN</button>
+            <!-- Groupe "Jouer" (suite) : actions sur la finale déjà chargée —
+                 "Reprendre mon coup"/"Abandonner"/"Demander l'avis du coach"
+                 restent dans la barre partagée "Contrôles du mode actif"
+                 (#shared-mode-controls, juste au-dessus du plateau, commune
+                 à tous les modes de partie — jamais dupliqués ici). -->
+            <div class="finale-group" id="finale-group-jouer">
+              <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+                <button type="button" id="finale-restart-btn" onclick="restartCurrentFinale()">Recommencer cette finale</button>
+                <!-- "Reculer d'un coup complet" (issue #167) : généralise
+                     "Reprendre mon coup" (bouton partagé, barre "Contrôles du
+                     mode actif") — répétable, revient avant le dernier coup
+                     d'Alain restant dans l'historique, jusqu'à la position de
+                     départ de la finale (jamais avant). Masqué hors mode
+                     finale/en démonstration (où "Coup précédent" fait déjà ce
+                     travail) et grisé sans coup à défaire —
+                     updateFinaleReculerButton(), finales.js. Revenir à un
+                     coup PRÉCIS se fait par clic direct sur ce coup dans
+                     l'historique (board.js, renderHistory). -->
+                <button type="button" id="finale-reculer-complet-btn" onclick="reculerFinaleCoupComplet()" style="display:none;">Reculer d'un coup complet</button>
+                <!-- "Modifier la position" (issue #164) : uniquement visible
+                     tant qu'une position posée est actuellement active (voir
+                     finale_pose.js, _finalePoseOnLaunched) — revient au mode
+                     pose avec la dernière position lancée, pour la retoucher
+                     (ouvre #finale-pose-panel, groupe "Ajouter une position"
+                     ci-dessous — _finaleEnsureAddPositionMenuOpen()). -->
+                <button type="button" id="finale-pose-edit-again-btn" onclick="modifierPositionPosee()" style="display:none;">Modifier la position</button>
               </div>
-
-              <div id="finale-pgn-import-step2" style="display:none; flex-direction:column; gap:4px;">
-                <label for="finale-pgn-import-games-select" style="font-size:0.78rem; color:var(--cc-text-muted);">Partie à importer</label>
-                <select id="finale-pgn-import-games-select" class="cc-select" style="width:100%;" onchange="finalePgnImportSelectGame()">
-                  <option value="">— Choisir une partie —</option>
+              <!-- "Enregistrer dans une liste" (issue #164, point 6) :
+                   uniquement visible après le lancement réussi d'une position
+                   posée (_finalePoseOnLaunched, finale_pose.js) — réutilise
+                   finale_add (issue #13) tel quel. Rangé dans "Jouer" (pas
+                   dans "Ajouter une position" ci-dessous) : concerne la
+                   position ACTUELLEMENT active, pas une position à ajouter. -->
+              <div id="finale-pose-save-panel" style="display:none; flex-direction:column; gap:6px; margin-top:6px; padding:8px; border:1px solid var(--cc-border, #555); border-radius:6px;">
+                <input id="finale-pose-save-nom" type="text" placeholder="Nom" style="width:100%; box-sizing:border-box;">
+                <input id="finale-pose-save-description" type="text" placeholder="Description / thème" style="width:100%; box-sizing:border-box;">
+                <select id="finale-pose-save-categorie" class="cc-select" style="width:auto;">
+                  <option value="finale" selected>Finale</option>
+                  <option value="mat">Mat</option>
                 </select>
+                <button type="button" id="finale-pose-save-btn" onclick="enregistrerPositionPoseeCommeFinale()">Enregistrer dans une liste</button>
+                <div id="finale-pose-save-status" style="font-size:0.78rem; color:var(--cc-text-muted);"></div>
               </div>
+            </div>
 
-              <div id="finale-pgn-import-step3" style="display:none; flex-direction:column; gap:6px;">
-                <!-- Navigateur de la ligne (point 4 de l'issue) : mêmes
-                     intitulés de boutons que la démonstration, échiquier
-                     partagé (#board) réutilisé en lecture seule pendant
-                     l'import (classe finale-pgn-import-preview, board.css). -->
+            <!-- Groupe "Démonstration" (point 4 de l'issue) : regroupe les
+                 commandes déjà existantes, affichées/masquées exactement
+                 comme avant (updateFinaleDemoToggleButton/
+                 updateFinaleDemoNextButton/updateFinaleDemoPrevButton/
+                 _finalePopulateDemoLigneSelect, finales.js) — "Voir une
+                 démonstration" reste toujours visible (une démonstration est
+                 toujours possible, repli Stockfish si aucun PGN, voir
+                 docs/contexte/finales.md) ; "Coup précédent"/"Coup suivant"/
+                 "Ligne" n'apparaissent que pendant une démonstration ou si
+                 plusieurs lignes existent. -->
+            <div class="finale-group" id="finale-group-demo">
+              <div class="finale-group-label">Démonstration</div>
+              <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+                <button type="button" id="finale-demo-toggle-btn" onclick="toggleFinaleDemo()">Voir une démonstration</button>
+                <!-- Choix de la ligne de démonstration (issue #166) :
+                     masqué par défaut, affiché uniquement quand au moins
+                     deux lignes valides correspondent à la position
+                     courante (_finalePopulateDemoLigneSelect, finales.js) —
+                     avec une seule ligne (ou aucune), rien ne change. -->
+                <span id="finale-demo-ligne-wrap" style="display:none; gap:4px; align-items:center;">
+                  <label for="finale-demo-ligne-select" style="font-size:0.78rem; color:var(--cc-text-muted);">Ligne</label>
+                  <select id="finale-demo-ligne-select" class="cc-select" onchange="onFinaleDemoLigneChange()"></select>
+                </span>
+                <!-- "Coup précédent" (issue #162) : juste avant "Coup suivant",
+                     même mécanique d'affichage (masqué hors démonstration,
+                     voir updateFinaleDemoPrevButton/finales.js). -->
+                <button type="button" id="finale-demo-prev-btn" onclick="finaleDemoPrev()" style="display:none;">Coup précédent</button>
+                <button type="button" id="finale-demo-next-btn" onclick="finaleDemoNext()" style="display:none;">Coup suivant</button>
+              </div>
+            </div>
+
+            <!-- Groupe "Ajouter une position" (point 4 de l'issue) : regroupe
+                 les deux actions rares "Importer un PGN"/"Poser une
+                 position" derrière un seul menu repliable, fermé par défaut
+                 (toggleFinaleAddPositionMenu(), finales.js) — mêmes boutons/
+                 panneaux qu'avant, aucune logique changée. Rouvert
+                 automatiquement (_finaleEnsureAddPositionMenuOpen()) quand
+                 "Modifier la position" (groupe "Jouer" ci-dessus) rouvre
+                 #finale-pose-panel, pour que le formulaire reste atteignable. -->
+            <div class="finale-group" id="finale-group-add-position">
+              <button type="button" id="finale-add-position-toggle-btn" onclick="toggleFinaleAddPositionMenu()">Ajouter une position ▾</button>
+              <div id="finale-add-position-menu" style="display:none; flex-direction:column; gap:8px;">
+                <!-- Import PGN (issue #163) : bouton + petit panneau — voir
+                     static/finale_pgn_import.js. Mise en page en colonne
+                     (gap), contrôles pleine largeur : testé utilisable dès
+                     ~360px. -->
                 <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
-                  <button type="button" id="finale-pgn-import-prev-btn" onclick="finalePgnImportPrevPly()">Coup précédent</button>
-                  <button type="button" id="finale-pgn-import-next-btn" onclick="finalePgnImportNextPly()">Coup suivant</button>
-                  <label style="font-size:0.78rem;">
-                    Aller au coup
-                    <input type="number" id="finale-pgn-import-ply-input" min="0" style="width:56px;" onchange="finalePgnImportGotoPly()">
-                  </label>
+                  <button type="button" id="finale-pgn-import-toggle-btn" onclick="toggleFinalePgnImportPanel()">Importer un PGN</button>
                 </div>
-                <div id="finale-pgn-import-position-status" style="font-size:0.78rem; color:var(--cc-text-muted);"></div>
+                <div id="finale-pgn-import-panel" style="display:none; flex-direction:column; gap:6px; padding:8px; border:1px solid var(--cc-border, #555); border-radius:6px;">
+                  <div id="finale-pgn-import-step1" style="display:flex; flex-direction:column; gap:6px;">
+                    <input type="file" id="finale-pgn-import-file" accept=".pgn,text/plain" onchange="onFinalePgnImportFileChange(event)">
+                    <textarea id="finale-pgn-import-textarea" placeholder="...ou collez un PGN ici" rows="4" style="width:100%; box-sizing:border-box; font-family:monospace; font-size:0.76rem;"></textarea>
+                    <button type="button" id="finale-pgn-import-parse-btn" onclick="finalePgnImportParse()">Analyser le PGN</button>
+                  </div>
 
-                <input id="finale-pgn-import-nom" type="text" placeholder="Nom" style="width:100%; box-sizing:border-box;">
-                <input id="finale-pgn-import-description" type="text" placeholder="Description / thème" style="width:100%; box-sizing:border-box;">
+                  <div id="finale-pgn-import-step2" style="display:none; flex-direction:column; gap:4px;">
+                    <label for="finale-pgn-import-games-select" style="font-size:0.78rem; color:var(--cc-text-muted);">Partie à importer</label>
+                    <select id="finale-pgn-import-games-select" class="cc-select" style="width:100%;" onchange="finalePgnImportSelectGame()">
+                      <option value="">— Choisir une partie —</option>
+                    </select>
+                  </div>
+
+                  <div id="finale-pgn-import-step3" style="display:none; flex-direction:column; gap:6px;">
+                    <!-- Navigateur de la ligne (point 4 de l'issue #163) :
+                         mêmes intitulés de boutons que la démonstration,
+                         échiquier partagé (#board) réutilisé en lecture
+                         seule pendant l'import (classe
+                         finale-pgn-import-preview, board.css). -->
+                    <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
+                      <button type="button" id="finale-pgn-import-prev-btn" onclick="finalePgnImportPrevPly()">Coup précédent</button>
+                      <button type="button" id="finale-pgn-import-next-btn" onclick="finalePgnImportNextPly()">Coup suivant</button>
+                      <label style="font-size:0.78rem;">
+                        Aller au coup
+                        <input type="number" id="finale-pgn-import-ply-input" min="0" style="width:56px;" onchange="finalePgnImportGotoPly()">
+                      </label>
+                    </div>
+                    <div id="finale-pgn-import-position-status" style="font-size:0.78rem; color:var(--cc-text-muted);"></div>
+
+                    <input id="finale-pgn-import-nom" type="text" placeholder="Nom" style="width:100%; box-sizing:border-box;">
+                    <input id="finale-pgn-import-description" type="text" placeholder="Description / thème" style="width:100%; box-sizing:border-box;">
+                    <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
+                      <label style="font-size:0.78rem;">Camp d'Alain
+                        <select id="finale-pgn-import-camp" class="cc-select" onchange="_finalePgnImportCheckDepart()">
+                          <option value="blancs">Blancs</option>
+                          <option value="noirs">Noirs</option>
+                        </select>
+                      </label>
+                      <label style="font-size:0.78rem;">Liste
+                        <select id="finale-pgn-import-categorie" class="cc-select">
+                          <option value="finale" selected>Finales</option>
+                          <option value="mat">Mats</option>
+                        </select>
+                      </label>
+                    </div>
+                    <label style="font-size:0.78rem;">
+                      <input type="checkbox" id="finale-pgn-import-use-demo">
+                      Utiliser la suite du PGN comme démonstration
+                    </label>
+                    <button type="button" id="finale-pgn-import-save-btn" onclick="finalePgnImportSave()">Enregistrer</button>
+                  </div>
+
+                  <div id="finale-pgn-import-status" style="font-size:0.78rem; color:var(--cc-text-muted);"></div>
+                </div>
+
+                <!-- "Poser une position" (issue #164) : bouton + panneau,
+                     même disposition que "Importer un PGN" ci-dessus —
+                     réutilise l'éditeur de position existant (palette/pose/
+                     FEN/validation, static/editor.js), jamais dupliqué.
+                     Testé utilisable dès ~360px (mise en page en colonne,
+                     contrôles pleine largeur). -->
                 <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
-                  <label style="font-size:0.78rem;">Camp d'Alain
-                    <select id="finale-pgn-import-camp" class="cc-select" onchange="_finalePgnImportCheckDepart()">
-                      <option value="blancs">Blancs</option>
-                      <option value="noirs">Noirs</option>
-                    </select>
-                  </label>
-                  <label style="font-size:0.78rem;">Liste
-                    <select id="finale-pgn-import-categorie" class="cc-select">
-                      <option value="finale" selected>Finales</option>
-                      <option value="mat">Mats</option>
-                    </select>
-                  </label>
+                  <button type="button" id="finale-pose-toggle-btn" onclick="toggleFinalePosePanel()">Poser une position</button>
                 </div>
-                <label style="font-size:0.78rem;">
-                  <input type="checkbox" id="finale-pgn-import-use-demo">
-                  Utiliser la suite du PGN comme démonstration
-                </label>
-                <button type="button" id="finale-pgn-import-save-btn" onclick="finalePgnImportSave()">Enregistrer</button>
+                <div id="finale-pose-panel" style="display:none; flex-direction:column; gap:6px; padding:8px; border:1px solid var(--cc-border, #555); border-radius:6px;">
+                  <div id="finale-pose-palette" style="display:flex; flex-wrap:wrap; gap:4px;"></div>
+                  <div id="finale-pose-trash" style="padding:6px; border:1px dashed var(--cc-accent); border-radius:4px; font-size:0.78rem; color:var(--cc-text-muted); text-align:center;">
+                    Glisser une pièce ici pour la retirer de l'échiquier
+                  </div>
+                  <div style="display:flex; gap:12px; align-items:center; flex-wrap:wrap; font-size:0.82rem;">
+                    <label><input type="radio" name="finale-pose-trait" id="finale-pose-trait-blancs" value="blancs" checked onchange="finalePoseTraitChange()"> Trait aux Blancs</label>
+                    <label><input type="radio" name="finale-pose-trait" value="noirs" onchange="finalePoseTraitChange()"> Trait aux Noirs</label>
+                  </div>
+                  <div style="display:flex; gap:12px; align-items:center; flex-wrap:wrap; font-size:0.82rem;">
+                    <span style="color:var(--cc-text-muted);">Alain joue :</span>
+                    <label><input type="radio" name="finale-pose-camp-alain" id="finale-pose-camp-alain-blancs" value="blancs" checked onchange="finalePoseCampAlainChange()"> les Blancs</label>
+                    <label><input type="radio" name="finale-pose-camp-alain" id="finale-pose-camp-alain-noirs" value="noirs" onchange="finalePoseCampAlainChange()"> les Noirs</label>
+                  </div>
+                  <div id="finale-pose-validation-status" style="font-size:0.82rem;"></div>
+                  <input id="finale-pose-nom" type="text" placeholder="Nom (optionnel — « Position posée » par défaut)" style="width:100%; box-sizing:border-box;">
+                  <input id="finale-pose-description" type="text" placeholder="Description (optionnelle)" style="width:100%; box-sizing:border-box;">
+                  <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
+                    <button type="button" id="finale-pose-clear-btn" onclick="clearFinalePoseBoard()">Vider</button>
+                    <button type="button" id="finale-pose-launch-btn" onclick="lancerPositionPosee()" disabled>Lancer</button>
+                  </div>
+                  <div id="finale-pose-status" style="font-size:0.78rem; color:var(--cc-text-muted);"></div>
+                </div>
               </div>
-
-              <div id="finale-pgn-import-status" style="font-size:0.78rem; color:var(--cc-text-muted);"></div>
             </div>
 
-            <!-- "Poser une position" (issue #164) : bouton + panneau, même
-                 disposition repliable que "Importer un PGN" ci-dessus —
-                 réutilise l'éditeur de position existant (palette/pose/FEN/
-                 validation, static/editor.js), jamais dupliqué. Testé
-                 utilisable dès ~360px (mise en page en colonne, contrôles
-                 pleine largeur). -->
-            <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap; margin-top:6px;">
-              <button type="button" id="finale-pose-toggle-btn" onclick="toggleFinalePosePanel()">Poser une position</button>
-            </div>
-            <div id="finale-pose-panel" style="display:none; flex-direction:column; gap:6px; margin-top:6px; padding:8px; border:1px solid var(--cc-border, #555); border-radius:6px;">
-              <div id="finale-pose-palette" style="display:flex; flex-wrap:wrap; gap:4px;"></div>
-              <div id="finale-pose-trash" style="padding:6px; border:1px dashed var(--cc-accent); border-radius:4px; font-size:0.78rem; color:var(--cc-text-muted); text-align:center;">
-                Glisser une pièce ici pour la retirer de l'échiquier
+            <!-- Groupe "Aides" (point 4 de l'issue) : les trois cases
+                 existantes (issue #156), simplement regroupées sous une
+                 étiquette visible et agrandies (point 5, voir board.css) —
+                 aucun changement de câblage/mémorisation (localStorage,
+                 finales.js). -->
+            <div class="finale-group" id="finale-group-aides">
+              <div class="finale-group-label">Aides</div>
+              <div id="finale-aide-controls">
+                <label><input type="checkbox" id="finale-afficher-hachures" checked onchange="onFinaleHachuresChange()"> Hachures</label>
+                <label><input type="checkbox" id="finale-afficher-indice" onchange="onFinaleIndiceChange()"> Indice : coup à jouer</label>
+                <label><input type="checkbox" id="finale-afficher-coup-du" onchange="onFinaleCoupDuChange()"> Montrer le coup que j'aurais dû jouer</label>
               </div>
-              <div style="display:flex; gap:12px; align-items:center; flex-wrap:wrap; font-size:0.82rem;">
-                <label><input type="radio" name="finale-pose-trait" id="finale-pose-trait-blancs" value="blancs" checked onchange="finalePoseTraitChange()"> Trait aux Blancs</label>
-                <label><input type="radio" name="finale-pose-trait" value="noirs" onchange="finalePoseTraitChange()"> Trait aux Noirs</label>
-              </div>
-              <div style="display:flex; gap:12px; align-items:center; flex-wrap:wrap; font-size:0.82rem;">
-                <span style="color:var(--cc-text-muted);">Alain joue :</span>
-                <label><input type="radio" name="finale-pose-camp-alain" id="finale-pose-camp-alain-blancs" value="blancs" checked onchange="finalePoseCampAlainChange()"> les Blancs</label>
-                <label><input type="radio" name="finale-pose-camp-alain" id="finale-pose-camp-alain-noirs" value="noirs" onchange="finalePoseCampAlainChange()"> les Noirs</label>
-              </div>
-              <div id="finale-pose-validation-status" style="font-size:0.82rem;"></div>
-              <input id="finale-pose-nom" type="text" placeholder="Nom (optionnel — « Position posée » par défaut)" style="width:100%; box-sizing:border-box;">
-              <input id="finale-pose-description" type="text" placeholder="Description (optionnelle)" style="width:100%; box-sizing:border-box;">
-              <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
-                <button type="button" id="finale-pose-clear-btn" onclick="clearFinalePoseBoard()">Vider</button>
-                <button type="button" id="finale-pose-launch-btn" onclick="lancerPositionPosee()" disabled>Lancer</button>
-              </div>
-              <div id="finale-pose-status" style="font-size:0.78rem; color:var(--cc-text-muted);"></div>
-            </div>
-            <!-- "Enregistrer dans une liste" (issue #164, point 6) :
-                 uniquement visible après le lancement réussi d'une position
-                 posée (_finalePoseOnLaunched, finale_pose.js) — réutilise
-                 finale_add (issue #13) tel quel. -->
-            <div id="finale-pose-save-panel" style="display:none; flex-direction:column; gap:6px; margin-top:6px; padding:8px; border:1px solid var(--cc-border, #555); border-radius:6px;">
-              <input id="finale-pose-save-nom" type="text" placeholder="Nom" style="width:100%; box-sizing:border-box;">
-              <input id="finale-pose-save-description" type="text" placeholder="Description / thème" style="width:100%; box-sizing:border-box;">
-              <select id="finale-pose-save-categorie" class="cc-select" style="width:auto;">
-                <option value="finale" selected>Finale</option>
-                <option value="mat">Mat</option>
-              </select>
-              <button type="button" id="finale-pose-save-btn" onclick="enregistrerPositionPoseeCommeFinale()">Enregistrer dans une liste</button>
-              <div id="finale-pose-save-status" style="font-size:0.78rem; color:var(--cc-text-muted);"></div>
             </div>
 
-            <!-- Issue #156 : trois cases indépendantes et combinables pour
-                 régler l'aide reçue, de la moins aidée (tout décoché, sauf
-                 hachures par défaut) à la plus aidée. Mémorisées entre
-                 sessions (localStorage, finales.js). -->
-            <div id="finale-aide-controls" style="display:flex; flex-direction:column; gap:2px; margin-top:6px; font-size:0.78rem;">
-              <label><input type="checkbox" id="finale-afficher-hachures" checked onchange="onFinaleHachuresChange()"> Hachures</label>
-              <label><input type="checkbox" id="finale-afficher-indice" onchange="onFinaleIndiceChange()"> Indice : coup à jouer</label>
-              <label><input type="checkbox" id="finale-afficher-coup-du" onchange="onFinaleCoupDuChange()"> Montrer le coup que j'aurais dû jouer</label>
-            </div>
-            <div id="finale-description" style="font-size:0.78rem; color:var(--cc-text-muted); margin-top:4px;"></div>
+            <!-- #finale-description (issue #10, étoffé #156/#164) : reste la
+                 SEULE source de vérité manipulée par finales.js/
+                 finale_pose.js/finale_pgn_import.js (identifiant/contenu
+                 inchangés, tests existants valables) — masqué visuellement
+                 depuis l'issue #168 (remplacé à l'écran par l'encart
+                 #finale-statement, voir plus haut dans ce fichier, DANS
+                 #board-sticky-wrap). -->
+            <div id="finale-description" style="display:none;"></div>
             <div id="finale-status" style="font-size:0.82rem; color:var(--cc-text-muted); margin-top:4px;"></div>
           </div>
         </div>
@@ -2487,6 +2578,15 @@
             Commenter chaque coup
           </label>
           <button onclick="coachClear()" style="font-size:0.75rem; font-weight:normal;">Effacer</button>
+          <!-- Repli/dépli du panneau coach (issue #168, point 3) : visible
+               UNIQUEMENT en mode finale (_coachDrawerApplyForMode, board.js)
+               — masqué (display:none) pour tous les autres modes, dont le
+               comportement reste inchangé (panneau toujours déplié, jamais
+               ce bouton). Replié par défaut en mode finale (mémorisé par
+               localStorage, repli silencieux si indisponible), redéplié
+               automatiquement dès que le coach répond (coachDrawerToggle()/
+               _coachDrawerSetCollapsedClass(), board.js). -->
+          <button type="button" id="coach-drawer-toggle-btn" onclick="coachDrawerToggle()" aria-expanded="true" style="display:none; font-weight:normal;">▾ Replier le coach</button>
         </h2>
         <div id="coach-history" class="coach-history">
           <div id="coach-empty" style="color:var(--cc-text-muted); font-size:0.82rem; text-align:center; padding:20px 8px;">
