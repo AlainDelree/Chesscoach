@@ -1530,6 +1530,75 @@
       0%   { transform: translateX(-120%); }
       100% { transform: translateX(350%); }
     }
+
+    /* ── Mise en page grand écran (issue #179, docs/contexte/ecran.md) ──────
+       Jusqu'ici, au-delà de ~1840px (somme des 4 colonnes fixes + gaps +
+       padding, cf. #historique-column/#board-column/#mode-tabs-column/
+       #coach-column ci-dessus), tout l'espace supplémentaire restait vide :
+       --bd-size (board.css, :root) est plafonné à 560px quelle que soit la
+       largeur ("min(70vh, 560px)", aucun terme en vw), et les 4 colonnes
+       gardent leur largeur fixe d'origine — rien ne grandit avec l'écran.
+       Deux paliers (min-width, jamais max-width : ne touchent donc jamais
+       l'affichage <1400px, mobile et tablette compris, cf. media query
+       <900px ci-dessus restée intacte) agrandissent le plateau, la colonne
+       racine (rem) et les 3 colonnes latérales. Même principe que
+       l'existant : un seul levier global (html { font-size }) fait grandir
+       tout texte/padding exprimé en rem dans ce fichier et board.css, plutôt
+       que de modifier chaque règle une par une.
+       Le plateau reste borné par TROIS termes dans le min() (jamais par la
+       largeur totale des 4 colonnes : le flex-wrap de #app absorbe déjà
+       sans débordement une colonne qui ne tient pas sur la même ligne que
+       #board-column, cf. rapport de clôture pour le détail du raisonnement) :
+         - un %vh, pour ne jamais dépasser la hauteur visible ;
+         - un plafond px, pour ne pas grossir à l'infini sur un écran démesuré ;
+         - calc(100vw - R), R = 2×padding de #app + marge interne de
+           #board-column (coord-rank + barre d'éval + bordure, ~60-70px) +
+           coussin de sécurité — garantit que #board-column, même SEUL sur sa
+           ligne, ne dépasse jamais la largeur de la fenêtre (aucun
+           défilement horizontal), indépendamment des 3 autres colonnes.
+       #board-column reçoit une largeur fixe plus grande à chaque palier
+       (comme pour les 620px d'origine, dimensionnés pour le plateau à
+       560px max + ~60px de marge interne) plutôt que de passer en "width:
+       auto" : essayé d'abord, "auto" a fait exploser la largeur de la
+       colonne à plus de 2700px dès la démonstration d'une finale — en
+       l'absence de largeur fixe sur un ancêtre, #finale-statement (width:
+       100%, board.css) retombe dans le calcul de largeur "max-content" de
+       son texte (toute la description sur une seule ligne, sans retour à
+       la ligne) au lieu de se limiter à la largeur du plateau. Garder une
+       largeur fixe (plateau max + marge) sur #board-column, comme avant
+       cette issue, évite le problème : la marge est inoccupée quand
+       --bd-size est plus petit que le maximum du palier (mêmes proportions
+       qu'avant cette issue, juste mises à l'échelle), jamais de
+       débordement horizontal (vérifié avec Playwright, cf. rapport).
+       Valeurs choisies après mesure réelle (Playwright, cf. rapport) à
+       1920×1080 et 2560×1440 : le plateau reste entièrement visible sans
+       défiler aux deux tailles. */
+    @media (min-width: 1400px) {
+      html { font-size: 17px; }
+      #app { gap: 20px; padding: 20px; }
+      #board-column { width: 770px; }
+      #historique-column { width: 280px; }
+      #mode-tabs-column   { width: 460px; }
+      #coach-column        { width: 520px; }
+      :root { --bd-size: min(70vh, 700px, calc(100vw - 110px)); }
+      button      { padding: 8px 18px; }
+      .cc-select  { padding: 9px 16px; }
+      .mode-tab-btn { padding: 6px 10px; }
+      .panel      { padding: 16px 18px; }
+    }
+    @media (min-width: 1900px) {
+      html { font-size: 19px; }
+      #app { gap: 24px; padding: 24px; }
+      #board-column { width: 980px; }
+      #historique-column { width: 320px; }
+      #mode-tabs-column   { width: 520px; }
+      #coach-column        { width: 600px; }
+      :root { --bd-size: min(70vh, 900px, calc(100vw - 130px)); }
+      button      { padding: 9px 20px; }
+      .cc-select  { padding: 10px 18px; }
+      .mode-tab-btn { padding: 7px 12px; }
+      .panel      { padding: 18px 20px; }
+    }
   </style>
 </head>
 <body>
