@@ -179,6 +179,24 @@ FINALE_IMPORT_SEUIL_NULLE_CP = 30
 # distinct (deux décisions différentes, pas réglable depuis l'interface).
 FINALE_REPETITION_MARGE_CP = 30
 
+# Mode "Travail de finales", bouton "Position au hasard" (issue #175, point
+# 2) : nombre maximal de tirages tentés par finale_hasard.generer_position_hasard
+# avant d'abandonner avec un message clair ("impossible de générer une
+# position valable") plutôt que de boucler indéfiniment — matériel très
+# contraint (beaucoup de pièces) ou verdict difficile à préserver.
+FINALE_HASARD_MAX_ESSAIS = 200
+
+# Mode "Travail de finales", bouton "Position au hasard" (issue #175, point
+# 3) : pour une position gagnante dont le verdict est déterminé par les
+# tables Syzygy, distance DTZ minimale (en DEMI-COUPS, voir syzygy_tables.py)
+# au mat ou à la prochaine capture/poussée de pion sous jeu optimal —
+# en-dessous, le tirage est écarté et recommencé (position jugée trop
+# proche de la fin pour être intéressante à travailler). Sans effet pour un
+# verdict nul/perdant ou pour une estimation Stockfish hors périmètre des
+# tables (aucune distance fiable dans ce cas). Valeur de départ : 10
+# demi-coups.
+FINALE_HASARD_DISTANCE_MIN_DEMI_COUPS = 10
+
 LLM_API_KEY = os.environ.get("ANTHROPIC_API_KEY", "")
 
 # Configuration Mistral (issue #112) — clé API et modèle pour le second avis

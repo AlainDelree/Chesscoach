@@ -28,6 +28,7 @@ import config
 import exercise_history
 import finale_adversaire_varie
 import finale_demos
+import finale_hasard
 import finale_pgn_import
 import finales
 import game_facts
@@ -4918,7 +4919,16 @@ def on_finale_start_position(data):
     est celui qui n'est PAS joué par Alain (pas de notion de "camp qui n'a
     que son roi" propre à une position arbitraire) ; le nom par défaut est
     "Position posée", la description par défaut un texte neutre qui invite
-    le coach à commenter la technique sans présupposer de thème."""
+    le coach à commenter la technique sans présupposer de thème.
+
+    Issue #175, point 1 : le bouton "Position au hasard" relance lui aussi
+    une position par CET événement (finale_random_generate ci-dessous ne
+    fait QUE générer la FEN, sans jamais toucher à l'état serveur) — le
+    client transmet alors data["hasard"]=true, simplement répercuté tel
+    quel dans la réponse ("position_hasard") pour que finales.js désactive
+    démonstration/répétition guidée (la recette/les lignes PGN ne
+    correspondent qu'à la position de départ RÉELLE de la finale, jamais à
+    un tirage aléatoire) — aucune autre différence de traitement serveur."""
     global _finale_camp_alain, _finale_camp_perdant, _finale_nom, _finale_description, _finale_demo_active, _finale_demo_board
     global _finale_repetition_active
 
@@ -4969,6 +4979,13 @@ def on_finale_start_position(data):
             board.push(move)
             coup_ouverture = move.uci()
 
+    # Issue #175, point 1 : jamais de ligne de démonstration pour une
+    # position au hasard (aucun PGN n'a de raison de correspondre à des
+    # cases tirées au hasard) — plutôt que de laisser une coïncidence
+    # improbable réactiver le menu "Ligne"/la démonstration malgré la
+    # désactivation côté client.
+    hasard = bool((data or {}).get("hasard", False))
+
     emit("finale_started", {
         "fen": board.fen(),
         "camp_alain": _finale_camp_alain,
@@ -4980,7 +4997,52 @@ def on_finale_start_position(data):
         "coup_ouverture": coup_ouverture,
         "king_restricted_squares": _finale_restricted_king_squares(board, _finale_camp_perdant),
         "position_posee": True,
-        "lignes_demo": _finale_lignes_demo_pour_client(board),
+        "position_hasard": hasard,
+        "lignes_demo": [] if hasard else _finale_lignes_demo_pour_client(board),
+    })
+
+
+@socketio.on("finale_random_generate")
+def on_finale_random_generate(data):
+    """Bouton "Position au hasard" du groupe "Jouer" (issue #175, point 1) :
+    génère UNE position aléatoire ayant le même matériel que la finale de
+    bibliothèque choisie (nature/nombre de pièces par camp, camp d'Alain,
+    trait de la finale — finale_hasard.materiel_depuis_fen) et le même
+    résultat théorique pour le camp d'Alain (finale_hasard.
+    generer_position_hasard, verdict calculé via
+    _verifier_position_depart_finale RÉUTILISÉE TELLE QUELLE — jamais un
+    second calcul de verdict ni un second seuil Stockfish).
+
+    Ne modifie JAMAIS l'état serveur ni data/finales.json : le lancement
+    effectif se fait ensuite via finale_start_position (MÊME événement que
+    le mode "Poser une position"), avec data["hasard"]=true — voir ce
+    gestionnaire ci-dessus. Refusé pour un mat (categorie "mat") ou une
+    entrée inconnue, exactement comme demandé par l'issue (hors périmètre :
+    pas de génération pour les mats)."""
+    finale_id = (data or {}).get("id", "")
+    entry = finales.get_finale_by_id(finale_id)
+    if not entry or entry.get("categorie") != "finale":
+        emit("finale_random_generate_response", {
+            "error": "finale_inconnue",
+            "message": "Choisissez d'abord une finale (pas un mat) dans la liste.",
+        })
+        return
+
+    resultat = finale_hasard.generer_position_hasard(
+        entry["fen"], entry["camp_alain"], _verifier_position_depart_finale,
+    )
+    if "erreur" in resultat:
+        emit("finale_random_generate_response", {
+            "error": "impossible",
+            "message": "Impossible de générer une position valable pour cette finale.",
+        })
+        return
+
+    emit("finale_random_generate_response", {
+        "fen": resultat["fen"],
+        "camp_alain": entry["camp_alain"],
+        "nom": f"Position au hasard : {entry['nom']}",
+        "description": entry["description"],
     })
 
 

@@ -45,6 +45,14 @@ let _finalePoseStartFen          = null; // FEN de départ du DERNIER lancement 
 let _finalePoseStartCampAlain    = null;
 let _finalePoseStartNom          = null;
 let _finalePoseStartDescription  = null;
+// Issue #175 : vrai quand le DERNIER lancement réussi (ci-dessus) vient du
+// bouton "Position au hasard" (static/finale_hasard.js), pas d'une pose
+// manuelle — relu par relancerPositionPosee() pour que "Recommencer cette
+// finale" répercute hasard=true dans finale_start_position (voir app.py),
+// jamais écrit par ce fichier lui-même (mis à true par finale_hasard.js,
+// remis à false par lancerPositionPosee() ci-dessous — une pose manuelle
+// n'est jamais un tirage au hasard).
+let _finalePoseStartHasard       = false;
 
 const FINALE_POSE_LS_KEY = "chesscoach_finale_pose_derniere";
 
@@ -264,6 +272,7 @@ function lancerPositionPosee(confirmerPosition) {
   _finalePoseStartCampAlain = campAlain;
   _finalePoseStartNom = nom;
   _finalePoseStartDescription = description;
+  _finalePoseStartHasard = false; // (issue #175) une pose manuelle n'est jamais un tirage au hasard
   _finalePoseSaveLastPosition();
 
   socket.emit("finale_start_position", { fen, camp_alain: campAlain, nom, description });
@@ -272,7 +281,9 @@ function lancerPositionPosee(confirmerPosition) {
 // Bouton "Recommencer cette finale" (restartCurrentFinale, finales.js)
 // quand la finale actuellement active est une position posée — rejoue la
 // FEN de départ du dernier lancement réussi, pas la position atteinte en
-// cours de partie.
+// cours de partie. Issue #175 : répercute _finalePoseStartHasard pour
+// qu'une position au hasard rejoue EXACTEMENT la même position (jamais un
+// nouveau tirage), avec démonstration/répétition guidée toujours désactivées.
 function relancerPositionPosee() {
   if (!_finalePoseStartFen || !_finalePoseStartCampAlain) return;
   socket.emit("finale_start_position", {
@@ -280,6 +291,7 @@ function relancerPositionPosee() {
     camp_alain: _finalePoseStartCampAlain,
     nom: _finalePoseStartNom,
     description: _finalePoseStartDescription,
+    hasard: _finalePoseStartHasard,
   });
 }
 
@@ -311,6 +323,7 @@ function _finalePoseOnLaunched(isPose) {
     _finalePoseStartCampAlain = null;
     _finalePoseStartNom = null;
     _finalePoseStartDescription = null;
+    _finalePoseStartHasard = false;
   }
 }
 

@@ -71,6 +71,16 @@ let finaleActiveSelectId = "finale-select";
 // liste". Mis à jour UNIQUEMENT par socket.on("finale_started"), d'après
 // data.position_posee.
 let finaleCurrentIsPose = false;
+// Issue #175 : vrai quand la finale actuellement active a été démarrée par
+// finale_start_position avec hasard=true (bouton "Position au hasard",
+// static/finale_hasard.js) — toujours accompagné de finaleCurrentIsPose
+// (même événement de lancement, voir app.py on_finale_start_position), mais
+// distinct : désactive EN PLUS démonstration/répétition guidée (aucun PGN
+// de démonstration n'a de raison de correspondre à une position tirée au
+// hasard — voir updateFinaleDemoToggleButton/updateFinaleRepetitionButton
+// ci-dessous). Mis à jour UNIQUEMENT par socket.on("finale_started"),
+// d'après data.position_hasard.
+let finaleCurrentIsHasard = false;
 let finaleFenAvantCoup = null; // FEN juste avant le dernier coup d'Alain (issue #13, "Reprendre mon coup")
 // Issue #167 : FEN depuis laquelle une réponse finale_stockfish_move est
 // attendue — posée juste avant l'émission de finale_move, effacée dès sa
@@ -507,10 +517,24 @@ function updateFinaleDemoPrevButton() {
 // bouton à bascule unique (finale-demo-toggle-btn) — son libellé suit
 // simplement finaleDemoActive, mis à jour en même temps que
 // updateFinaleDemoNextButton() partout où celle-ci est appelée.
+//
+// Issue #175, point 6 : grisé pour une position au hasard (finaleCurrentIsHasard)
+// avec une explication brève — aucun PGN de démonstration n'a de raison de
+// correspondre à des cases tirées au hasard, et la répétition guidée (voir
+// updateFinaleRepetitionButton) dépend de la même notion de "recette écrite
+// pour une position précise". Combine aussi la condition pré-existante
+// (mutuellement exclusif avec la répétition guidée déjà en cours,
+// updateFinaleRepetitionControlsVisibility) — seul point qui décide de
+// .disabled pour ce bouton.
 function updateFinaleDemoToggleButton() {
   const btn = document.getElementById("finale-demo-toggle-btn");
-  if (!btn) return;
-  btn.textContent = finaleDemoActive ? "Arrêter la démonstration" : "Voir une démonstration";
+  const griseParHasard = finaleCurrentIsHasard && !finaleDemoActive;
+  if (btn) {
+    btn.textContent = finaleDemoActive ? "Arrêter la démonstration" : "Voir une démonstration";
+    btn.disabled = finaleRepetitionActive || griseParHasard;
+  }
+  const aideEl = document.getElementById("finale-demo-hasard-aide");
+  if (aideEl) aideEl.style.display = griseParHasard ? "" : "none";
 }
 
 // Issue #166, point 2 : menu "Ligne" à côté de "Voir une démonstration" —
@@ -896,6 +920,7 @@ function loadSelectedFinale(id) {
   updateFinaleDemoPrevButton();
   updateFinaleDemoToggleButton();
   updateFinaleReculerButton();
+  if (typeof updateFinaleRandomButton === "function") updateFinaleRandomButton();
   setFinaleInverserCampsDisabled(false);
   const statusEl = document.getElementById("finale-status");
   if (statusEl) statusEl.textContent = "Chargement de la position...";
@@ -1458,8 +1483,16 @@ function updateFinaleRepetitionButton() {
 
   const aideEl = document.getElementById("finale-repetition-aide");
   if (!aideEl) return;
+  // Issue #175, point 6 : une position au hasard n'a jamais de ligne
+  // associée (lignes_demo toujours vide côté serveur dans ce cas, voir
+  // app.py on_finale_start_position) — hasValidLine est donc déjà faux,
+  // mais l'explication dédiée est plus claire que le message générique
+  // "aucune ligne de démonstration" ci-dessous.
   if (finaleRepetitionActive) {
     aideEl.style.display = "none";
+  } else if (finaleCurrentIsHasard) {
+    aideEl.textContent = "Indisponible pour une position au hasard : la recette part d'une position précise.";
+    aideEl.style.display = "";
   } else if (finaleCurrentInversee) {
     aideEl.textContent = "Indisponible avec « Camps inversés » : la recette est écrite pour un seul camp.";
     aideEl.style.display = "";
@@ -1490,9 +1523,11 @@ function updateFinaleRepetitionControlsVisibility() {
   if (indiceAide) indiceAide.style.display = finaleRepetitionActive ? "" : "none";
   // Mutuellement exclusif avec la démonstration (même position/même
   // panneau) — le bouton reste visible mais désactivé plutôt que masqué,
-  // pour que le libellé explique pourquoi il ne réagit pas.
-  const demoToggleBtn = document.getElementById("finale-demo-toggle-btn");
-  if (demoToggleBtn) demoToggleBtn.disabled = finaleRepetitionActive;
+  // pour que le libellé explique pourquoi il ne réagit pas. Délégué à
+  // updateFinaleDemoToggleButton() (issue #175), qui combine CETTE
+  // condition avec celle de la position au hasard — jamais deux endroits
+  // qui décident séparément de .disabled pour le même bouton.
+  updateFinaleDemoToggleButton();
   updateFinaleRepetitionButton();
 }
 
@@ -1663,6 +1698,9 @@ if (typeof socket !== "undefined") {
     // Issue #164 : position posée ou finale de bibliothèque, mêmes données
     // ci-dessus — seule l'origine diffère pour "Recommencer"/"Camps inversés".
     finaleCurrentIsPose = !!data.position_posee;
+    // Issue #175 : toujours accompagné de position_posee=true (même
+    // événement de lancement) — voir le commentaire de finaleCurrentIsHasard.
+    finaleCurrentIsHasard = !!data.position_hasard;
     const inverserCb = document.getElementById("finale-inverser-camps");
     if (inverserCb) {
       if (finaleCurrentIsPose) inverserCb.disabled = true;
@@ -1691,6 +1729,8 @@ if (typeof socket !== "undefined") {
     updateFinaleDemoPrevButton();
     updateFinaleDemoToggleButton();
     updateFinaleReculerButton();
+    updateFinaleRepetitionButton();
+    if (typeof updateFinaleRandomButton === "function") updateFinaleRandomButton();
     setActiveMode("finale");
 
     // Même rendu pour une finale de bibliothèque, un mat fourni ou une

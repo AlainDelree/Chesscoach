@@ -2238,7 +2238,20 @@
                      (ouvre #finale-pose-panel, groupe "Ajouter une position"
                      ci-dessous — _finaleEnsureAddPositionMenuOpen()). -->
                 <button type="button" id="finale-pose-edit-again-btn" onclick="modifierPositionPosee()" style="display:none;">Modifier la position</button>
+                <!-- "Position au hasard" (issue #175) : mêmes pièces que la
+                     finale choisie dans la liste "Finales", placées au
+                     hasard dans une position légale et gagnante/nulle au
+                     même titre que la finale d'origine (finale_hasard.py).
+                     Actif uniquement pour une finale de bibliothèque
+                     (jamais un mat/une position posée/importée) ; devient
+                     "Autre position au hasard" une fois une telle position
+                     active (même bouton, voir updateFinaleRandomButton(),
+                     static/finale_hasard.js). Lance ensuite la position
+                     EXACTEMENT comme le mode "Poser une position" (même
+                     événement finale_start_position). -->
+                <button type="button" id="finale-random-start-btn" onclick="startFinaleRandomPosition()" disabled>Position au hasard</button>
               </div>
+              <div id="finale-random-aide" style="display:none; font-size:0.78rem; color:var(--cc-text-muted); margin-top:2px;"></div>
               <!-- "Enregistrer dans une liste" (issue #164, point 6) :
                    uniquement visible après le lancement réussi d'une position
                    posée (_finalePoseOnLaunched, finale_pose.js) — réutilise
@@ -2277,6 +2290,12 @@
                 <button type="button" id="finale-demo-prev-btn" onclick="finaleDemoPrev()" style="display:none;">Coup précédent</button>
                 <button type="button" id="finale-demo-next-btn" onclick="finaleDemoNext()" style="display:none;">Coup suivant</button>
               </div>
+              <!-- Issue #175, point 6 : explication brève quand "Voir une
+                   démonstration" est grisé pour une position au hasard
+                   (updateFinaleDemoToggleButton(), finales.js) — la
+                   démonstration/la répétition guidée dépendent d'un PGN
+                   écrit pour la position de départ RÉELLE de la finale. -->
+              <div id="finale-demo-hasard-aide" style="display:none; font-size:0.78rem; color:var(--cc-text-muted); margin-top:2px;">Indisponible pour une position au hasard : la recette/la démonstration partent d'une position précise.</div>
               <!-- "Répétition guidée" (issue #171) : rejoue la ligne de
                    démonstration choisie dans le menu "Ligne" ci-dessus en
                    exigeant qu'Alain trouve lui-même le coup de la recette —
@@ -2838,6 +2857,7 @@
   <script src="{{ url_for('static', filename='finale_pgn_import.js') }}"></script>
   <script src="{{ url_for('static', filename='editor.js') }}"></script>
   <script src="{{ url_for('static', filename='finale_pose.js') }}"></script>
+  <script src="{{ url_for('static', filename='finale_hasard.js') }}"></script>
   <script src="{{ url_for('static', filename='controls.js') }}"></script>
   <script src="{{ url_for('static', filename='mobile_game.js') }}"></script>
   <script>
