@@ -18,23 +18,16 @@ import re
 import sys
 from pathlib import Path
 
+from aide_tests_blocs import extraire_jusqu_au_repere
+
 PROJECT_DIR = Path(__file__).parent
 
 
 def _extract_block(content, start_marker, end_markers):
     """Isole le texte entre `start_marker` et le premier des `end_markers`
-    rencontré après lui (repris de test_issue121.py, issue #155)."""
-    start = content.find(start_marker)
-    if start == -1:
-        return None
-    end = -1
-    for marker in end_markers:
-        pos = content.find(marker, start + len(start_marker))
-        if pos != -1 and (end == -1 or pos < end):
-            end = pos
-    if end == -1:
-        return content[start:]
-    return content[start:end]
+    rencontré après lui — délègue à l'utilitaire partagé
+    extraire_jusqu_au_repere (issue #176, docs/contexte/tests.md)."""
+    return extraire_jusqu_au_repere(content, start_marker, end_markers)
 
 
 def test_html_deux_listes_finales_mats():

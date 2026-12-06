@@ -48,6 +48,7 @@ from unittest.mock import patch
 import chess
 
 import config as config_module
+from aide_tests_blocs import extraire_bloc_accolades, extraire_jusqu_au_repere
 from engine_stockfish import find_stockfish
 from test_issue128 import _patch_config_paths_vers_tmp, _restaure_config_paths
 
@@ -168,22 +169,16 @@ class TestFinaleRegle50_75CoupsClientStatique(unittest.TestCase):
 
     @staticmethod
     def _extract_function(content, start_marker, end_markers):
-        start = content.find(start_marker)
-        if start == -1:
-            return None
-        end = -1
-        for marker in end_markers:
-            pos = content.find(marker, start + len(start_marker))
-            if pos != -1 and (end == -1 or pos < end):
-                end = pos
-        return content[start:] if end == -1 else content[start:end]
+        """Conserve ce nom/cette signature (repris par les tests
+        ci-dessous) : délègue à l'utilitaire partagé extraire_jusqu_au_repere
+        (issue #176, docs/contexte/tests.md)."""
+        return extraire_jusqu_au_repere(content, start_marker, end_markers)
 
     # ── Banner HTML ─────────────────────────────────────────────────────
 
     def test_banner_present_sous_finale_status_avec_boutons(self):
-        start = self.html.find('id="finale-status"')
-        self.assertNotEqual(start, -1)
-        bloc = self.html[start:start + 1500]
+        bloc = extraire_jusqu_au_repere(self.html, 'id="finale-status"', ['id="tab-panel-exercise"'])
+        self.assertIsNotNone(bloc)
         self.assertIn('id="finale-nulle-propose"', bloc)
         self.assertIn('id="finale-nulle-propose-texte"', bloc)
         self.assertIn('id="finale-nulle-accepter-btn"', bloc)
@@ -328,9 +323,8 @@ class TestFinaleRegle50_75CoupsClientStatique(unittest.TestCase):
 
     def test_camp_perdant_transmis_dans_les_evenements_de_demarrage(self):
         for marqueur in ('emit("finale_started"', 'emit("finale_repetition_started"'):
-            idx = self.app_py.find(marqueur)
-            self.assertNotEqual(idx, -1, marqueur)
-            bloc = self.app_py[idx:idx + 500]
+            bloc = extraire_bloc_accolades(self.app_py, marqueur)
+            self.assertIsNotNone(bloc, marqueur)
             self.assertIn('"camp_perdant"', bloc)
 
 

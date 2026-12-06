@@ -25,24 +25,16 @@ Exécution isolée, comme les autres fichiers test_issue*.py de ce dépôt :
 import unittest
 from pathlib import Path
 
+from aide_tests_blocs import extraire_jusqu_au_repere, jusqu_a_la_balise_fermante
+
 PROJECT_DIR = Path(__file__).parent
 
 
 def _extract_block(content, start_marker, end_markers):
     """Isole le code d'une fonction entre `start_marker` et le premier des
-    `end_markers` rencontré après lui (même utilitaire que test_issue121.py/
-    test_issue160_finale_coup_du.py)."""
-    start = content.find(start_marker)
-    if start == -1:
-        return None
-    end = -1
-    for marker in end_markers:
-        pos = content.find(marker, start + len(start_marker))
-        if pos != -1 and (end == -1 or pos < end):
-            end = pos
-    if end == -1:
-        return content[start:]
-    return content[start:end]
+    `end_markers` rencontré après lui — délègue à l'utilitaire partagé
+    extraire_jusqu_au_repere (issue #176, docs/contexte/tests.md)."""
+    return extraire_jusqu_au_repere(content, start_marker, end_markers)
 
 
 class TestFinaleRevertBoutonHtml(unittest.TestCase):
@@ -68,7 +60,7 @@ class TestFinaleRevertBoutonHtml(unittest.TestCase):
         fin_balise = self.html.find(">", start)
         balise = self.html[max(0, start - 60):fin_balise + 1]
         self.assertIn('onclick="sharedReprendreCoup()"', balise)
-        self.assertIn("Reprendre mon coup", self.html[fin_balise:fin_balise + 40])
+        self.assertIn("Reprendre mon coup", jusqu_a_la_balise_fermante(self.html, fin_balise))
 
 
 class TestFinaleRevertFinalesJs(unittest.TestCase):

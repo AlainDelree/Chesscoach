@@ -54,6 +54,7 @@ from unittest.mock import patch
 
 import chess
 
+from aide_tests_blocs import extraire_bloc_accolades
 from engine_stockfish import find_stockfish
 from test_issue128 import _patch_config_paths_vers_tmp, _restaure_config_paths
 
@@ -473,18 +474,13 @@ class TestFinaleDemoChoixLigneClientStatique(unittest.TestCase):
         self.assertIn("startFinaleDemo()", bloc)
 
     def test_finale_started_transmet_lignes_demo(self):
-        start = self.finales_js.find('socket.on("finale_started", (data)')
-        self.assertGreater(start, -1)
-        bloc = self.finales_js[start:start + 1500]
+        bloc = extraire_bloc_accolades(self.finales_js, 'socket.on("finale_started", (data)')
+        self.assertIsNotNone(bloc)
         self.assertIn("data.lignes_demo", bloc)
 
     def test_finale_demo_started_transmet_lignes_et_fichier_choisi(self):
-        start = self.finales_js.find('socket.on("finale_demo_started", (data)')
-        self.assertGreater(start, -1)
-        # Fenêtre élargie à 2300 caractères (issue #174 : quelques lignes
-        # ajoutées plus haut dans ce même gestionnaire ont repoussé
-        # data.lignes_demo au-delà des 2000 caractères d'origine).
-        bloc = self.finales_js[start:start + 2300]
+        bloc = extraire_bloc_accolades(self.finales_js, 'socket.on("finale_demo_started", (data)')
+        self.assertIsNotNone(bloc)
         self.assertIn("data.lignes_demo", bloc)
         self.assertIn("data.ligne_demo_fichier", bloc)
 

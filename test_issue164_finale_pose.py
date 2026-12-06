@@ -35,6 +35,7 @@ from pathlib import Path
 
 import chess
 
+from aide_tests_blocs import extraire_bloc_accolades
 from engine_stockfish import find_stockfish
 from test_issue128 import _patch_config_paths_vers_tmp, _restaure_config_paths
 
@@ -365,7 +366,8 @@ class TestFinalePoseClientStatique(unittest.TestCase):
 
     def test_lancer_desactive_par_defaut(self):
         start = self.html.find('id="finale-pose-launch-btn"')
-        ligne = self.html[start:start + 200]
+        fin_balise = self.html.find(">", start)
+        ligne = self.html[start:fin_balise + 1]
         self.assertIn("disabled", ligne)
 
     def test_fonctions_js_definies(self):
@@ -390,8 +392,8 @@ class TestFinalePoseClientStatique(unittest.TestCase):
         self.assertIn('socket.on("finale_pose_check_response"', self.js)
 
     def test_confirmation_non_bloquante_avant_lancement(self):
-        start = self.js.find("function lancerPositionPosee")
-        bloc = self.js[start:start + 1000]
+        bloc = extraire_bloc_accolades(self.js, "function lancerPositionPosee")
+        self.assertIsNotNone(bloc)
         self.assertIn("confirm(", bloc)
 
     def test_reutilise_la_pose_de_l_editeur_sans_duplication(self):
@@ -411,30 +413,31 @@ class TestFinalePoseClientStatique(unittest.TestCase):
         self.assertIn("editor-palette", self.editor_js)
 
     def test_editeur_standalone_toujours_prioritaire_dans_le_dispatcher(self):
-        start = self.editor_js.find("function _editorNotifyPositionChanged")
-        bloc = self.editor_js[start:start + 400]
+        bloc = extraire_bloc_accolades(self.editor_js, "function _editorNotifyPositionChanged")
+        self.assertIsNotNone(bloc)
         self.assertIn('activeMode === "editor"', bloc)
 
     def test_bouton_enregistrer_dans_une_liste_masque_par_defaut(self):
         start = self.html.find('id="finale-pose-save-panel"')
-        ligne = self.html[start:start + 200]
+        fin_balise = self.html.find(">", start)
+        ligne = self.html[start:fin_balise + 1]
         self.assertIn('display:none', ligne)
 
     def test_modifier_la_position_masque_par_defaut(self):
         start = self.html.find('id="finale-pose-edit-again-btn"')
-        ligne = self.html[start:start + 200]
+        fin_balise = self.html.find(">", start)
+        ligne = self.html[start:fin_balise + 1]
         self.assertIn('display:none', ligne)
 
     def test_camps_inverses_desactive_pour_position_posee_dans_finales_js(self):
-        start = self.finales_js.find('socket.on("finale_started", (data)')
-        self.assertGreater(start, -1)
-        bloc = self.finales_js[start:start + 1500]
+        bloc = extraire_bloc_accolades(self.finales_js, 'socket.on("finale_started", (data)')
+        self.assertIsNotNone(bloc)
         self.assertIn("finaleCurrentIsPose", bloc)
         self.assertIn("finale-inverser-camps", bloc)
 
     def test_recommencer_route_vers_la_pose(self):
-        start = self.finales_js.find("function restartCurrentFinale")
-        bloc = self.finales_js[start:start + 400]
+        bloc = extraire_bloc_accolades(self.finales_js, "function restartCurrentFinale")
+        self.assertIsNotNone(bloc)
         self.assertIn("finaleCurrentIsPose", bloc)
         self.assertIn("relancerPositionPosee", bloc)
 

@@ -47,6 +47,7 @@ import chess
 import config
 import finale_hasard
 import syzygy_tables
+from aide_tests_blocs import extraire_bloc_accolades
 from engine_stockfish import find_stockfish
 from test_issue128 import _patch_config_paths_vers_tmp, _restaure_config_paths
 
@@ -464,7 +465,8 @@ class TestFinaleHasardClientStatique(unittest.TestCase):
         self.assertIn('id="finale-random-start-btn"', self.html)
         self.assertIn('onclick="startFinaleRandomPosition()"', self.html)
         start = self.html.find('id="finale-random-start-btn"')
-        ligne = self.html[start:start + 200]
+        fin_balise = self.html.find(">", start)
+        ligne = self.html[start:fin_balise + 1]
         self.assertIn("disabled", ligne)
 
     def test_aide_position_au_hasard_presente(self):
@@ -487,37 +489,34 @@ class TestFinaleHasardClientStatique(unittest.TestCase):
         self.assertIn("hasard: true", self.js)
 
     def test_libelle_devient_autre_position_au_hasard(self):
-        start = self.js.find("function updateFinaleRandomButton")
-        bloc = self.js[start:start + 1500]
+        bloc = extraire_bloc_accolades(self.js, "function updateFinaleRandomButton")
+        self.assertIsNotNone(bloc)
         self.assertIn("Autre position au hasard", bloc)
         self.assertIn("finaleCurrentIsHasard", bloc)
 
     def test_finales_js_declare_finale_current_is_hasard(self):
         self.assertIn("let finaleCurrentIsHasard", self.finales_js)
-        start = self.finales_js.find('socket.on("finale_started", (data)')
-        self.assertGreater(start, -1)
-        bloc = self.finales_js[start:start + 2000]
+        bloc = extraire_bloc_accolades(self.finales_js, 'socket.on("finale_started", (data)')
+        self.assertIsNotNone(bloc)
         self.assertIn("data.position_hasard", bloc)
 
     def test_demonstration_et_repetition_desactivees_pour_le_hasard(self):
-        demo_bloc_start = self.finales_js.find("function updateFinaleDemoToggleButton")
-        self.assertGreater(demo_bloc_start, -1)
-        demo_bloc = self.finales_js[demo_bloc_start:demo_bloc_start + 700]
+        demo_bloc = extraire_bloc_accolades(self.finales_js, "function updateFinaleDemoToggleButton")
+        self.assertIsNotNone(demo_bloc)
         self.assertIn("finaleCurrentIsHasard", demo_bloc)
 
-        repetition_bloc_start = self.finales_js.find("function updateFinaleRepetitionButton")
-        self.assertGreater(repetition_bloc_start, -1)
-        repetition_bloc = self.finales_js[repetition_bloc_start:repetition_bloc_start + 1200]
+        repetition_bloc = extraire_bloc_accolades(self.finales_js, "function updateFinaleRepetitionButton")
+        self.assertIsNotNone(repetition_bloc)
         self.assertIn("finaleCurrentIsHasard", repetition_bloc)
 
     def test_relancer_position_posee_repercute_le_flag_hasard(self):
-        start = self.finale_pose_js.find("function relancerPositionPosee")
-        bloc = self.finale_pose_js[start:start + 500]
+        bloc = extraire_bloc_accolades(self.finale_pose_js, "function relancerPositionPosee")
+        self.assertIsNotNone(bloc)
         self.assertIn("_finalePoseStartHasard", bloc)
 
     def test_lancer_position_posee_remet_hasard_a_faux(self):
-        start = self.finale_pose_js.find("function lancerPositionPosee")
-        bloc = self.finale_pose_js[start:start + 1200]
+        bloc = extraire_bloc_accolades(self.finale_pose_js, "function lancerPositionPosee")
+        self.assertIsNotNone(bloc)
         self.assertIn("_finalePoseStartHasard = false", bloc)
 
     def test_constantes_config_presentes(self):

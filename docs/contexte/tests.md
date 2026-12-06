@@ -47,6 +47,17 @@ fichier fait `importlib.reload(app)` en cours de test, arrêter aussi
 l'ANCIEN `engine_manager` juste après le reload (la nouvelle instance
 remplace l'ancienne, qui resterait sinon orpheline).
 
+## Extraction de blocs de code dans un test
+Ne jamais utiliser une fenêtre de caractères fixe (ex. `texte[start:start +
+1500]`) pour extraire un bloc de code (gestionnaire socket.on/fonction/
+appel) dans un test de câblage statique : toute ligne ajoutée plus haut
+dans ce même bloc par une issue ultérieure repousse l'élément cherché hors
+de la fenêtre, sans que le comportement réel ait changé (symptôme déjà
+rencontré par les issues #171/#174, cause de l'échec corrigé par #176).
+Utiliser l'utilitaire partagé `aide_tests_blocs.py`
+(`extraire_bloc_accolades`/`extraire_jusqu_au_repere`), qui extrait le
+bloc jusqu'à sa vraie fin (comptage d'accolades, ou repère suivant).
+
 ## Limites connues
 - `test_lichess_formula.py` et `test_issue114.py` sont des scripts de
   simulation sans réelle assertion d'échec (le premier calcule un
