@@ -2442,6 +2442,21 @@
                  #board-sticky-wrap). -->
             <div id="finale-description" style="display:none;"></div>
             <div id="finale-status" style="font-size:0.82rem; color:var(--cc-text-muted); margin-top:4px;"></div>
+            <!-- #finale-nulle-propose (issue #174) : règle des 50/75 coups
+                 sans prise ni coup de pion — texte fixe, jamais envoyé au
+                 coach/LLM (voir docs/contexte/finales.md). Boutons affichés
+                 UNIQUEMENT quand l'ordinateur défend (propose la nulle) ;
+                 simple rappel sans bouton en "Camps inversés" (l'humain
+                 défend, l'ordinateur refuse toute réclamation). Piloté par
+                 _finaleVerifierRegle50Coups(), appelée depuis
+                 updateFinaleStatus() (static/finales.js). -->
+            <div id="finale-nulle-propose" style="display:none; margin-top:6px; padding:6px 8px; border:1px solid var(--cc-border); border-radius:6px; font-size:0.85rem;">
+              <div id="finale-nulle-propose-texte"></div>
+              <div id="finale-nulle-propose-boutons" style="display:none; gap:8px; margin-top:6px;">
+                <button type="button" id="finale-nulle-accepter-btn" onclick="finaleAccepterNulle()">Accepter la nulle</button>
+                <button type="button" id="finale-nulle-refuser-btn" onclick="finaleRefuserNulle()">Refuser, continuer</button>
+              </div>
+            </div>
           </div>
         </div>
 

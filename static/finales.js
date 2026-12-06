@@ -37,6 +37,25 @@ let finaleCampAlain  = "blancs";
 let finaleSelected   = null;  // case algébrique sélectionnée ou null
 let finaleWaiting    = false; // coup en cours de traitement côté serveur
 let finaleGameOver   = false; // fin de partie détectée côté serveur (issue #11) ou abandon (issue #52)
+// Issue #174 : camp qui n'a que son roi/défend (a intérêt à la nulle),
+// "blancs"/"noirs"/null — reçu du serveur (data.camp_perdant) à chaque
+// finale_started/finale_repetition_started, propriété fixe de la finale
+// jusqu'au prochain démarrage (comme finaleCampAlain/finaleKingRestrictedSquares).
+// Comparé à finaleCampAlain par _finaleVerifierRegle50Coups pour savoir si
+// c'est l'ordinateur qui défend (il propose alors la nulle au 50e coup) ou
+// Alain ("Camps inversés" — simple rappel, jamais de proposition).
+let finaleCampPerdant = null;
+// Issue #174 : la proposition/le rappel de la règle des 50 coups n'est
+// affiché QU'UNE FOIS par "passage" au-dessus de 100 demi-coups sans prise
+// ni coup de pion — remis à false dès que le compteur retombe sous 100
+// (capture ou coup de pion, y compris après un retour en arrière), ce qui
+// autorise un nouvel affichage au prochain passage. Détection entièrement
+// côté client, à partir du seul champ demi-coups de finaleGame.fen() — une
+// FEN toujours transmise par le serveur (seule source de vérité pour cette
+// valeur, voir docs/contexte/finales.md) : pas de nouvel état serveur pour
+// cette simple règle d'affichage, jamais bloquante (la fin de partie réelle
+// à 75 coups reste décidée par le serveur, _finale_jeu_game_over_info).
+let finaleCinquanteCoupsDecide = false;
 let finaleAbandonne  = false; // fin de partie spécifiquement par "Abandonner" (issue #52, cf. coachBuildContext)
 let finaleList       = [];    // bibliothèque reçue du serveur (finale_list_response), toutes catégories
 // Dernier menu utilisé pour choisir une position (issue #157, deux listes
@@ -431,6 +450,7 @@ function abandonFinaleGame() {
   // état côté serveur — ici seulement le nettoyage de l'état client/de
   // l'affichage).
   _finaleRepetitionForceStopLocal();
+  _finaleHideNulleCinquantePropose(); // (issue #174)
   socket.emit("finale_abandon", {});
   finaleGameOver  = true;
   finaleAbandonne = true;
@@ -1088,7 +1108,14 @@ function updateFinaleStatus() {
   let text = finaleGame.turn() === "w" ? "Trait aux Blancs" : "Trait aux Noirs";
   if (finaleGame.in_checkmate())      text = "Échec et mat.";
   else if (finaleGame.in_stalemate()) text = "Pat.";
-  else if (finaleGame.in_draw())      text = "Partie nulle.";
+  // Issue #174 : PAS la méthode in_draw() de chess.js (vendor, 0.10.3) — elle
+  // considère la partie nulle dès 100 demi-coups sans prise ni coup de pion
+  // (règle des 50 coups traitée comme automatique, exactement le piège
+  // redouté par l'issue), ce qui afficherait "Partie nulle." alors que la
+  // partie continue réellement jusqu'à 75 coups (_finale_jeu_game_over_info,
+  // app.py). Matériel insuffisant/répétition triple restent affichés comme
+  // avant (hors périmètre de cette issue).
+  else if (finaleGame.insufficient_material() || finaleGame.in_threefold_repetition()) text = "Partie nulle.";
   else if (finaleGame.in_check())     text += " (échec)";
   if (finaleWaiting) {
     text += finaleDemoActive ? " — Stockfish (démonstration) réfléchit..." : " — Stockfish (pleine force) et le coach réfléchissent...";
@@ -1124,8 +1151,102 @@ function updateFinaleStatus() {
       text += ` — Coup de la recette : ${finaleRepetitionMoveSan}`;
     }
   }
+  // Issue #174, point 4 : compteur de la règle des 50 coups, affiché à
+  // partir de 40 coups sans prise ni coup de pion (ex. "Règle des 50 coups :
+  // 43/50") — demi-coups lus directement dans finaleGame.fen() (5e champ),
+  // seule source de vérité pour cette valeur : reflète aussi bien le
+  // compteur d'une position posée/importée que celui restauré par un retour
+  // en arrière, chess.js rejouant toujours l'historique réel depuis la FEN
+  // de départ. Jamais affiché en démonstration (point 5 de l'issue,
+  // "aucune modification").
+  if (!finaleDemoActive && !finaleGame.in_checkmate() && !finaleGame.in_stalemate()) {
+    const demiCoups = parseInt(finaleGame.fen().split(" ")[4], 10) || 0;
+    const coupsSansPrise = Math.floor(demiCoups / 2);
+    if (coupsSansPrise >= 40) {
+      text += ` — Règle des 50 coups : ${coupsSansPrise}/50`;
+    }
+  }
   statusEl.textContent = text;
   _finaleUpdateStatementTrait();
+  _finaleVerifierRegle50Coups();
+}
+
+// ── Règle des 50/75 coups sans prise ni coup de pion (issue #174) ───────
+// Alain ne peut jamais réclamer la nulle (l'ordinateur refuse toute
+// réclamation humaine, sans arbitre) ; l'ordinateur, lui, peut la PROPOSER
+// au 50e coup — mais seulement quand c'est lui qui défend (camp qui n'a
+// que son roi, finaleCampPerdant) : un vrai joueur en position de tenir la
+// nulle a intérêt à la proposer, un joueur qui attaque non. En "Camps
+// inversés" (Alain défend), seul un rappel de la règle est affiché, sans
+// bouton. Si la proposition est refusée (ou en Camps inversés), la partie
+// continue normalement jusqu'au 75e coup, où le serveur la déclare nulle
+// d'office (_finale_jeu_game_over_info, app.py) — géré par le mécanisme de
+// fin de partie existant (data.game_over/showGameOverBanner), sans rien de
+// spécifique ici.
+//
+// Détection entièrement côté client (demi-coups lus dans finaleGame.fen(),
+// elle-même toujours issue d'une FEN serveur) : seule source de vérité
+// retenue pour cette règle d'affichage/proposition, documentée ici et dans
+// docs/contexte/finales.md — le serveur reste seul juge de la fin de partie
+// réelle (75 coups, mat, pat...).
+function _finaleVerifierRegle50Coups() {
+  if (!finaleGame || finaleDemoActive) {
+    _finaleHideNulleCinquantePropose();
+    return;
+  }
+  const demiCoups = parseInt(finaleGame.fen().split(" ")[4], 10) || 0;
+  if (demiCoups < 100) {
+    // Repasse sous le seuil (capture/coup de pion, y compris après un
+    // retour en arrière) : un nouveau passage pourra de nouveau proposer.
+    finaleCinquanteCoupsDecide = false;
+    _finaleHideNulleCinquantePropose();
+    return;
+  }
+  if (finaleCinquanteCoupsDecide || finaleGameOver) return;
+  finaleCinquanteCoupsDecide = true;
+
+  const texteEl = document.getElementById("finale-nulle-propose-texte");
+  const boutonsEl = document.getElementById("finale-nulle-propose-boutons");
+  const bannerEl = document.getElementById("finale-nulle-propose");
+  if (!texteEl || !boutonsEl || !bannerEl) return;
+
+  const ordinateurDefend = !!(finaleCampPerdant && finaleCampAlain && finaleCampPerdant !== finaleCampAlain);
+  texteEl.textContent = ordinateurDefend
+    ? "50 coups sans prise ni coup de pion : l'ordinateur propose la nulle. Elle sera automatique à 75 coups."
+    : "50 coups sans prise ni coup de pion : la nulle ne sera automatique qu'à 75 coups.";
+  boutonsEl.style.display = ordinateurDefend ? "flex" : "none";
+  bannerEl.style.display = "block";
+}
+
+function _finaleHideNulleCinquantePropose() {
+  const bannerEl = document.getElementById("finale-nulle-propose");
+  if (bannerEl) bannerEl.style.display = "none";
+}
+
+// Bouton "Accepter la nulle" (issue #174) : décision humaine uniquement —
+// jamais de réclamation possible pour Alain (pas de bouton équivalent côté
+// "Camps inversés"), ici c'est l'ordinateur qui a proposé. Déclare la
+// partie nulle localement, même mécanisme de fin de partie que les autres
+// (showGameOverBanner) — pas d'aller-retour serveur nécessaire, la
+// décision n'a aucun effet sur la légalité des coups suivants.
+function finaleAccepterNulle() {
+  _finaleHideNulleCinquantePropose();
+  if (!finaleActive || finaleDemoActive || finaleGameOver) return;
+  finaleGameOver = true;
+  showGameOverBanner(
+    { gagnant: null, message: "Nulle acceptée : 50 coups sans prise ni coup de pion — partie nulle." },
+    finaleCampAlain,
+  );
+  updateFinaleReculerButton();
+  if (typeof updateSharedControlBar === "function") updateSharedControlBar();
+}
+
+// Bouton "Refuser, continuer" (issue #174) : masque la proposition —
+// finaleCinquanteCoupsDecide reste à true, donc elle ne réapparaît pas
+// avant la nulle d'office à 75 coups ou un nouveau passage des 50 coups
+// (après une prise ou un coup de pion qui remet le compteur à zéro).
+function finaleRefuserNulle() {
+  _finaleHideNulleCinquantePropose();
 }
 
 // ── Énoncé de la finale (issue #168) ────────────────────────────────────
@@ -1530,6 +1651,9 @@ if (typeof socket !== "undefined") {
     _finaleCommentPending = false;
     if (_finaleCommentWait) { _finaleCommentWait.finish(); _finaleCommentWait = null; }
     finaleCampAlain = data.camp_alain === "noirs" ? "noirs" : "blancs";
+    finaleCampPerdant = data.camp_perdant === "noirs" || data.camp_perdant === "blancs" ? data.camp_perdant : null;
+    finaleCinquanteCoupsDecide = false;
+    _finaleHideNulleCinquantePropose();
     finaleKingRestrictedSquares = data.king_restricted_squares || [];
     // Issue #166 : nouvelle finale/position, choix de ligne mémorisé obsolète.
     finaleDemoLignes = data.lignes_demo || [];
@@ -1625,6 +1749,10 @@ if (typeof socket !== "undefined") {
     finaleAbandonne = false;
     finaleDemoActive = true;
     finaleDemoCoupsJoues = 0;
+    // Issue #174 : la démonstration n'affiche jamais la proposition/le
+    // rappel de la règle des 50 coups (point 5 de l'issue).
+    finaleCinquanteCoupsDecide = false;
+    _finaleHideNulleCinquantePropose();
     _finaleRepetitionForceStopLocal();
     // Issue #162 : message fixe de source, affiché par updateFinaleStatus.
     finaleDemoSourceMessage = data.demo_source_message || null;
@@ -1669,6 +1797,9 @@ if (typeof socket !== "undefined") {
     // dans opening.js, socket.on("opening_stockfish_move").
     const commentPending = _finaleCommentPending;
     _finaleCommentPending = false;
+    // Issue #174 : une fin de partie réelle (ex. nulle d'office à 75 coups)
+    // prime sur une proposition de nulle à 50 coups restée sans réponse.
+    if (data && data.game_over) _finaleHideNulleCinquantePropose();
     if (!finaleActive || !finaleGame || !data) return;
     // Issue #167 : un retour en arrière a eu lieu alors que ce calcul
     // Stockfish était encore en vol (le coup qu'il concernait est désormais
@@ -1953,6 +2084,9 @@ if (typeof socket !== "undefined") {
     _finaleCommentPending = false;
     if (_finaleCommentWait) { _finaleCommentWait.finish(); _finaleCommentWait = null; }
     finaleCampAlain = data.camp_alain === "noirs" ? "noirs" : "blancs";
+    finaleCampPerdant = data.camp_perdant === "noirs" || data.camp_perdant === "blancs" ? data.camp_perdant : null;
+    finaleCinquanteCoupsDecide = false;
+    _finaleHideNulleCinquantePropose();
     finaleKingRestrictedSquares = data.king_restricted_squares || [];
     _finaleUpdateDemoComment(data.commentaire_info);
     _finaleClearHintEtCoupDu();
@@ -1997,6 +2131,10 @@ if (typeof socket !== "undefined") {
     if (!finaleActive || !finaleRepetitionActive || !finaleGame || !data) return;
     if (finaleMoveAwaitingFen === null) return;
     finaleMoveAwaitingFen = null;
+
+    // Issue #174 : une fin de partie réelle (ex. nulle d'office à 75 coups)
+    // prime sur une proposition de nulle à 50 coups restée sans réponse.
+    if (data.game_over) _finaleHideNulleCinquantePropose();
 
     finaleKingRestrictedSquares = data.king_restricted_squares || [];
     if (typeof data.erreurs === "number") finaleRepetitionErreurs = data.erreurs;
