@@ -116,6 +116,14 @@ FINALES_PATH = DATA_DIR / "finales.json"
 # personnelles. Voir .gitignore (exception explicite à la règle "data/").
 FINALE_DEMOS_DIR = Path(__file__).resolve().parent / "data" / "demos"
 
+# Dossier de travail où scripts/generer_demos_syzygy.py (issue #173) écrit
+# les PGN qu'il génère à partir des tables Syzygy — sous DATA_DIR (hors du
+# dépôt, JAMAIS data/demos/ directement) : dossier de brouillon, qu'Alain
+# relit et commente à la main avant de copier lui-même les fichiers qu'il
+# garde dans data/demos/. Créé au besoin par le script lui-même, jamais ici
+# (contrairement à DATA_DIR/SYZYGY_PATH plus bas).
+FINALE_DEMOS_SYZYGY_GENERE_DIR = DATA_DIR / "demos_syzygy_generees"
+
 # Livre d'ouvertures Polyglot réel (issue #9, mode "travail d'ouverture") —
 # déposé manuellement par Alain, gitignoré comme le reste de data/. Sa
 # présence est vérifiée explicitement au démarrage de ce mode plutôt que de
