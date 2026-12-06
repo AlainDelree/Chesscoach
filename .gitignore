@@ -18,3 +18,6 @@ data/*
 # Tables de finales Syzygy (issue #32) — fichiers binaires volumineux
 # (~1 Go, déposés manuellement par Alain), jamais à committer.
 engines/syzygy/
+
+# PGN de demonstration : donnees locales (README.md reste suivi)
+data/demos/*.pgn
