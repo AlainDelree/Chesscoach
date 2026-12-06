@@ -741,6 +741,64 @@ lancement réussi) : réutilise `finale_add` tel quel (issue #13) — sans
 cette action, rien n'est jamais écrit dans `data/finales.json` pour une
 position posée.
 
+## Position au hasard (issue #175)
+
+Bouton "Position au hasard" (groupe "Jouer", `#finale-random-start-btn`) :
+rejoue une finale de bibliothèque choisie dans la liste "Finales" (jamais un
+mat, jamais une position posée/importée — bouton désactivé sinon, avec une
+explication brève, `updateFinaleRandomButton()`, `static/finale_hasard.js`)
+avec le MÊME matériel (nature/nombre de pièces par camp, camp d'Alain,
+trait), mais placé au hasard sur l'échiquier. Dernière étape du plan
+d'apprentissage d'une finale (démonstration → répétition guidée →
+entraînement contre un adversaire varié → retrouver la technique quand les
+pièces sont au hasard).
+
+**Génération** (`finale_hasard.py`, événement `finale_random_generate`, ne
+modifie JAMAIS l'état serveur ni `data/finales.json`) : tirage sans remise
+des cases, un pion n'est jamais placé sur la 1ère/8e rangée, position légale
+(`chess.Board.is_valid()` — rois non adjacents, camp qui n'a pas le trait
+pas en échec, etc.) et sans fin de partie immédiate. Résultat théorique
+conservé pour le camp d'Alain par rapport à la finale d'origine (même
+verdict "gagnant"/"nulle"/"perdant", calculé via `app._verifier_position_
+depart_finale` RÉUTILISÉE TELLE QUELLE — verdict Syzygy exact jusqu'à 5
+pièces, repli Stockfish identique à celui de la vérification de position de
+départ au-delà). Pour un verdict "gagnant" déterminé par les tables, la
+distance DTZ (voir `syzygy_tables.py`) au mat/à la prochaine capture doit
+être d'au moins `config.FINALE_HASARD_DISTANCE_MIN_DEMI_COUPS` (10 par
+défaut) — en-dessous, le tirage est écarté et recommencé ; sans effet pour
+un verdict nul/perdant ou une estimation Stockfish. Tiré jusqu'à
+`config.FINALE_HASARD_MAX_ESSAIS` (200) essais ; au-delà, échec clair
+("impossible de générer une position valable pour cette finale") plutôt
+qu'une exception — un matériel très contraint (ex. K+P contre K isolé, 3
+pièces sur 64 cases) peut légitimement échouer de temps en temps avec la
+contrainte de distance minimale, voir `finale_hasard.generer_position_
+hasard`. Aléatoire : module `random`, graine fixée par les tests
+(`random.seed(n)`), réellement aléatoire sinon — même convention que
+`finale_adversaire_varie.py`.
+
+**Lancement** : le client reçoit la FEN générée (et le nom "Position au
+hasard : <nom de la finale>") puis la lance par le MÊME événement que le
+mode "Poser une position" (`finale_start_position`, avec `hasard: true`) —
+hachures/aides/retour en arrière/adversaire varié/règle des 50 coups
+fonctionnent donc sans aucun changement, et "Enregistrer dans une liste"
+reste utilisable après coup. La réponse `finale_started` porte en plus
+`position_hasard: true` (toujours accompagné de `position_posee: true`) et
+`lignes_demo: []` (jamais de ligne de démonstration pour une position
+tirée au hasard). "Recommencer cette finale" (`finaleCurrentIsPose` déjà
+vrai) rejoue EXACTEMENT la même position via `relancerPositionPosee()`
+(`static/finale_pose.js`, variable `_finalePoseStartHasard` répercutée dans
+le nouvel appel) ; le même bouton "Position au hasard" devient "Autre
+position au hasard" tant qu'une telle position est active et régénère
+depuis la même finale de bibliothèque (`finaleRandomSourceId`).
+
+**Démonstration/répétition guidée désactivées** (`finaleCurrentIsHasard`,
+`static/finales.js`) : aucun PGN de démonstration n'a de raison de
+correspondre à des cases tirées au hasard, et la répétition guidée dépend
+de la même notion de recette écrite pour une position précise —
+`updateFinaleDemoToggleButton()`/`updateFinaleRepetitionButton()` grisent
+les boutons correspondants avec une explication brève. Aucun appel au
+modèle de langage ni au coach pour cette génération.
+
 ## Les cases d'aide (issue #156, étoffé #170)
 
 Panneau `#finale-extra-controls` (templates/index.html), mémorisées entre
