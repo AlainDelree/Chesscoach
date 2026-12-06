@@ -179,3 +179,15 @@ def coup_le_plus_rapide(
     if coup_moteur_uci and coup_moteur_uci in candidats:
         return coup_moteur_uci, minimum
     return candidats[0], minimum
+
+
+def coup_le_plus_lent(distances: dict[str, int]) -> tuple[str, int]:
+    """Symétrique de coup_le_plus_rapide, pour le camp qui PERD : départage
+    `distances` (telles que rendues par distances_dtz_coups_preservant_resultat
+    pour un résultat perdant) vers un unique (uci, distance) MAXIMAL — le
+    coup qui résiste le plus longtemps. En cas d'égalité, le premier par
+    ordre alphabétique UCI (même convention déterministe que
+    coup_le_plus_rapide ; issue #173, génération de lignes de démonstration)."""
+    maximum = max(distances.values())
+    candidats = sorted(uci for uci, d in distances.items() if d == maximum)
+    return candidats[0], maximum
