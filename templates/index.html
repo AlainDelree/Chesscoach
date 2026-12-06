@@ -1645,7 +1645,7 @@
            sans effet sur grand écran (juste une div supplémentaire dans le
            flux normal de #board-column). -->
       <div id="board-sticky-wrap">
-        <div id="game-over-banner" class="game-over-banner" style="display:none;"></div>
+        <div id="game-over-banner" class="game-over-banner"></div>
         <!-- #board-full-view (issue #70 point 5, plateau réduit refondu à
              l'issue #71 point 4) : sur mobile, en mode jeu (mobile-game-active),
              ce même plateau rétrécit (--bd-size local, cf. <style>) pendant
@@ -2165,17 +2165,37 @@
                (_finalePopulateOneSelect), plutôt qu'une liste vide
                silencieuse. -->
           <div id="finale-picker-row" class="mode-start-buttons" style="display:flex; flex-direction:column; gap:4px;">
-            <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
+            <div id="finale-select-row" style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
               <label for="finale-select" style="font-size:0.78rem; color:var(--cc-text-muted); flex:0 0 100%;">Finales</label>
               <select id="finale-select" class="cc-select" style="flex:1 1 100%; min-width:0;" onchange="onFinaleSelectChange()">
                 <option value="">— Choisir une finale —</option>
               </select>
             </div>
-            <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
+            <div id="mat-select-row" style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
               <label for="mat-select" style="font-size:0.78rem; color:var(--cc-text-muted); flex:0 0 100%;">Mats</label>
               <select id="mat-select" class="cc-select" style="flex:1 1 100%; min-width:0;" onchange="onMatSelectChange()">
                 <option value="">— Choisir un mat —</option>
               </select>
+            </div>
+            <!-- Choix de la ligne de démonstration (issue #166, replacé par
+                 l'issue #172 point 3) : masqué par défaut, affiché
+                 uniquement quand au moins deux lignes valides correspondent
+                 à la position courante (_finalePopulateDemoLigneSelect,
+                 finales.js) — avec une seule ligne (ou aucune), rien ne
+                 change. Déplacé par JS juste sous la ligne de la liste
+                 effectivement utilisée (#finale-select-row/#mat-select-row
+                 ci-dessus, cf. finaleActiveSelectId) à chaque appel de
+                 _finalePopulateDemoLigneSelect — sa position ici, en dur
+                 dans le gabarit, n'est que l'emplacement de secours avant le
+                 premier déplacement. Pleine largeur de la colonne (comme les
+                 deux listes ci-dessus) et titre complet affiché (pas de
+                 troncature CSS) ; `title` posé sur le select ET chaque
+                 option pour une infobulle avec le titre complet si le
+                 navigateur tronque quand même l'option dans son rendu
+                 natif. -->
+            <div id="finale-demo-ligne-wrap" style="display:none; flex-direction:column; gap:4px; width:100%;">
+              <label for="finale-demo-ligne-select" style="font-size:0.78rem; color:var(--cc-text-muted);">Ligne</label>
+              <select id="finale-demo-ligne-select" class="cc-select" style="width:100%; box-sizing:border-box; white-space:normal; height:auto;" onchange="onFinaleDemoLigneChange()"></select>
             </div>
             <label style="font-size:0.88rem; min-height:32px; display:flex; align-items:center; gap:8px;">
               <input type="checkbox" id="finale-inverser-camps" style="width:19px; height:19px;">
@@ -2251,15 +2271,6 @@
               <div class="finale-group-label">Démonstration</div>
               <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
                 <button type="button" id="finale-demo-toggle-btn" onclick="toggleFinaleDemo()">Voir une démonstration</button>
-                <!-- Choix de la ligne de démonstration (issue #166) :
-                     masqué par défaut, affiché uniquement quand au moins
-                     deux lignes valides correspondent à la position
-                     courante (_finalePopulateDemoLigneSelect, finales.js) —
-                     avec une seule ligne (ou aucune), rien ne change. -->
-                <span id="finale-demo-ligne-wrap" style="display:none; gap:4px; align-items:center;">
-                  <label for="finale-demo-ligne-select" style="font-size:0.78rem; color:var(--cc-text-muted);">Ligne</label>
-                  <select id="finale-demo-ligne-select" class="cc-select" onchange="onFinaleDemoLigneChange()"></select>
-                </span>
                 <!-- "Coup précédent" (issue #162) : juste avant "Coup suivant",
                      même mécanique d'affichage (masqué hors démonstration,
                      voir updateFinaleDemoPrevButton/finales.js). -->

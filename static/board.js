@@ -516,13 +516,35 @@ function renderHistory(activeIdx) {
               : `style="padding:2px 4px;color:${colorB};${activeB}"`)
           : `style="padding:2px 4px;cursor:pointer;color:${colorB};${activeB}" onclick="reviewGoTo(${idxB})"`;
         html += `<tr>`;
-        html += mw ? `<td ${attrsW}>${i+1}. ${mw.san}${qualiteSymbole(mw.qualite)}${_finaleMissedBestHistorySpan(mw)}</td>` : `<td></td>`;
-        html += mb ? `<td ${attrsB}>${mb.san}${qualiteSymbole(mb.qualite)}${_finaleMissedBestHistorySpan(mb)}</td>` : `<td></td>`;
+        html += mw ? `<td ${attrsW}${activeIdx === idxW ? ' data-active-move="1"' : ''}>${i+1}. ${mw.san}${qualiteSymbole(mw.qualite)}${_finaleMissedBestHistorySpan(mw)}</td>` : `<td></td>`;
+        html += mb ? `<td ${attrsB}${activeIdx === idxB ? ' data-active-move="1"' : ''}>${mb.san}${qualiteSymbole(mb.qualite)}${_finaleMissedBestHistorySpan(mb)}</td>` : `<td></td>`;
         html += `</tr>`;
     }
     html += '</table>';
   }
   histEl.innerHTML = html;
+
+  // Issue #172 point 2 : #historique remplace tout son contenu à chaque coup
+  // (ligne ci-dessus) — le navigateur remet alors systématiquement son
+  // défilement interne à zéro (cf. `max-height`/`overflow-y:auto`,
+  // templates/index.html), ce qui masquait les derniers coups joués dès que
+  // leur nombre dépassait la hauteur du cadre (il fallait redescendre
+  // manuellement à chaque coup, et ce jusqu'au prochain coup qui annulait
+  // ce défilement). En partie interactive (liveMode), le dernier coup est
+  // toujours celui qui vient d'être joué : direct `scrollTop = scrollHeight`.
+  // En revue PGN, un clic peut viser n'importe quel coup : on suit la ligne
+  // surlignée (`data-active-move`, posé ci-dessus) plutôt que le bas du
+  // tableau. Comportement partagé par tous les modes qui utilisent ce même
+  // panneau (libre/pédagogique/ouverture/finale/exercice/revue), jamais
+  // spécifique au mode finale.
+  if (liveMode) {
+    histEl.scrollTop = histEl.scrollHeight;
+  } else {
+    const activeCell = histEl.querySelector('[data-active-move="1"]');
+    if (activeCell && typeof activeCell.scrollIntoView === "function") {
+      activeCell.scrollIntoView({ block: "nearest" });
+    }
+  }
 
   if (typeof updateGameStatusLine === "function") updateGameStatusLine();
 }
@@ -578,17 +600,25 @@ function updateGameStatusLine() {
     return;
   }
 
-  const moveText = nbCoups > 0 ? `Coup ${nbCoups} · ${lastSan}` : "Position initiale";
+  // Issue #172 point 5 : en mode finale, cette ligne (conçue à l'origine pour
+  // la bande compacte mobile, cf. commentaire en tête de fonction) se
+  // retrouve aussi visible sur grand écran (règle CSS #game-status-line,
+  // templates/index.html, dont le "display:none" par défaut n'est en fait
+  // posé QUE dans la media query <900px — comportement préexistant, hors
+  // périmètre de cette issue qui ne touche QUE le texte affiché) — Alain l'a
+  // donc vue telle quelle ("Coup 43 · Bc3# Blancs +6Trait aux Noirs"),
+  // plusieurs informations collées sans libellé ni séparateur. Reformulée ici
+  // avec libellés/séparateurs explicites UNIQUEMENT pour ce mode ; les trois
+  // autres modes qui partagent la même ligne (libre/pédagogique/ouverture)
+  // gardent le format compact d'origine, pensé pour tenir sur la bande mobile
+  // étroite (ligne "else" ci-dessous, strictement inchangée).
+  const isFinale = typeof activeMode !== "undefined" && activeMode === "finale";
+  const moveText = nbCoups > 0
+    ? (isFinale ? `Coup ${nbCoups} — dernier coup : ${lastSan}` : `Coup ${nbCoups} · ${lastSan}`)
+    : "Position initiale";
   if (moveEl) moveEl.textContent = moveText;
 
   const diff = fenBoard ? _materialDiffFromFenBoard(fenBoard) : 0;
-  const turnText = turnBlancs ? "Trait aux Blancs" : "Trait aux Noirs";
-  let materialText;
-  if (diff === 0) {
-    materialText = "=";
-  } else {
-    materialText = (diff > 0 ? "Blancs" : "Noirs") + " +" + Math.abs(diff);
-  }
   if (rightEl) {
     rightEl.innerHTML = "";
     if (diff !== 0) {
@@ -597,10 +627,25 @@ function updateGameStatusLine() {
       rightEl.appendChild(dot);
     }
     const matSpan = document.createElement("span");
-    matSpan.textContent = materialText;
+    if (isFinale) {
+      matSpan.textContent = "matériel : " + (diff === 0 ? "égalité" : (diff > 0 ? "Blancs" : "Noirs") + " +" + Math.abs(diff));
+      // Infobulle (point 5 de l'issue) : "matériel" seul ne dit pas de quoi
+      // il s'agit — précise l'unité et le barème, jamais affiché via le
+      // coach/le LLM (texte fixe du programme, comme le reste de cette
+      // ligne).
+      matSpan.title = "Avantage de matériel du camp indiqué, en points (pion=1, cavalier/fou=3, tour=5, dame=9).";
+    } else {
+      matSpan.textContent = diff === 0 ? "=" : (diff > 0 ? "Blancs" : "Noirs") + " +" + Math.abs(diff);
+    }
     rightEl.appendChild(matSpan);
+    if (isFinale) {
+      const sep = document.createTextNode(" — ");
+      rightEl.appendChild(sep);
+    }
     const turnSpan = document.createElement("span");
-    turnSpan.textContent = turnText;
+    turnSpan.textContent = isFinale
+      ? (turnBlancs ? "trait aux Blancs" : "trait aux Noirs")
+      : (turnBlancs ? "Trait aux Blancs" : "Trait aux Noirs");
     rightEl.appendChild(turnSpan);
   }
 }
@@ -1383,14 +1428,29 @@ function _coachDrawerExpandOnResponse() {
   _coachDrawerSetCollapsedClass(false);
 }
 
-// Appelée depuis setActiveMode() (controls.js) à chaque changement de mode —
-// seul point d'entrée qui décide si le bouton de bascule existe pour ce mode
-// et, en mode finale, restaure l'état replié/déplié mémorisé (replié par
-// défaut, issue #168 point 3). Pour tout autre mode : bouton masqué, panneau
-// toujours déplié, comme avant cette issue.
-function _coachDrawerApplyForMode(mode) {
+// Appelée depuis setActiveMode() ET switchModeTab() (controls.js) à chaque
+// changement de mode/d'onglet — seul point d'entrée qui décide si le bouton
+// de bascule existe et, en contexte finale, restaure l'état replié/déplié
+// mémorisé (replié par défaut, issue #168 point 3). Pour tout autre contexte :
+// bouton masqué, panneau toujours déplié, comme avant cette issue.
+//
+// Issue #172 point 1 : le paramètre "mode" est ignoré — le contexte "finale"
+// est désormais déterminé en interne par _coachDrawerIsFinaleContext() (onglet
+// OU mode actif, vrai dès qu'un seul des deux vaut "finale"). Avant ce
+// correctif, seul `setActiveMode("finale")` déclenchait le repli — qui n'a
+// lieu qu'au chargement RÉEL d'une finale (choix dans le menu déroulant) : le
+// panneau restait donc déplié tant qu'on se contentait de regarder l'onglet
+// "Travail de finales", et se repliait avec un saut visible au moment de
+// choisir une finale. Replier dès l'onglet suffit à l'éviter, sans rien
+// changer pour les autres modes (toujours basés sur activeMode seul).
+function _coachDrawerIsFinaleContext() {
+  return (typeof currentModeTab !== "undefined" && currentModeTab === "finale")
+      || (typeof activeMode !== "undefined" && activeMode === "finale");
+}
+
+function _coachDrawerApplyForMode() {
   const btn = document.getElementById("coach-drawer-toggle-btn");
-  if (mode === "finale") {
+  if (_coachDrawerIsFinaleContext()) {
     if (btn) btn.style.display = "";
     _coachDrawerSetCollapsedClass(_coachDrawerStorageGet(true));
   } else {
@@ -2565,7 +2625,13 @@ function showGameOverBanner(gameOverInfo, campAlain, onAnalyser, onCommenter, ab
       ? (gameOverInfo.gagnant === campAlain ? "victoire" : "defaite")
       : "mat";
   }
-  el.className = "game-over-banner game-over-banner--" + categorie;
+  // Issue #172 point 4 : garde la classe "game-over-banner-reserve" si déjà
+  // posée (_updateGameOverBannerReserve, appelée depuis setActiveMode) — ce
+  // className ne doit jamais l'effacer, sous peine de perdre la hauteur
+  // réservée pile au moment où le message apparaît (l'inverse de l'effet
+  // recherché).
+  const reserve = el.classList.contains("game-over-banner-reserve");
+  el.className = "game-over-banner game-over-banner--" + categorie + (reserve ? " game-over-banner-reserve" : "");
   el.innerHTML = "";
   const msg = document.createElement("span");
   msg.textContent = gameOverInfo.message;
@@ -2587,7 +2653,10 @@ function showGameOverBanner(gameOverInfo, campAlain, onAnalyser, onCommenter, ab
     btnCommenter.onclick = onCommenter;
     el.appendChild(btnCommenter);
   }
-  el.style.display = "block";
+  // Issue #172 point 4 : plus de "el.style.display = 'block'" ici — l'affichage
+  // (display:none par défaut, display:flex dès "game-over-banner-reserve",
+  // posée par mode plutôt qu'au moment du message) est entièrement piloté par
+  // CSS désormais, voir board.css.
   // Classe sur <body> (issue #70 point 4) : permet au CSS du mode jeu mobile
   // de masquer la barre d'actions/le bandeau avant-partie pendant que ce
   // bandeau de résultat est affiché, sans dépendre d'un sélecteur d'attribut
@@ -2641,10 +2710,39 @@ function _showMobileGameOverBar(label, categorie, onAnalyser, onCommenter) {
 
 function hideGameOverBanner() {
   const el = document.getElementById("game-over-banner");
-  if (el) el.style.display = "none";
+  if (el) {
+    // Issue #172 point 4 : vide le message (texte + boutons) mais GARDE la
+    // classe "game-over-banner-reserve" si posée — c'est elle qui maintient
+    // la hauteur réservée pendant toute la durée de la partie, y compris
+    // juste après ce retour à vide (recommencer une finale appelle cette
+    // fonction AVANT de relancer la partie, dans le même mode) : sans ce
+    // soin, l'échiquier sauterait de nouveau au redémarrage, exactement ce
+    // que cette issue corrige.
+    const reserve = el.classList.contains("game-over-banner-reserve");
+    el.className = "game-over-banner" + (reserve ? " game-over-banner-reserve" : "");
+    el.innerHTML = "";
+  }
   document.body.classList.remove("game-over-active");
   const bar = document.getElementById("mobile-game-over-bar");
   if (bar) bar.classList.remove("show");
+}
+
+// Issue #172 point 4 : réserve (ou libère) la hauteur du grand bandeau de fin
+// de partie desktop (#game-over-banner) selon le mode actif — seuls les
+// modes qui l'utilisent réellement (showGameOverBanner, voir free_play.js/
+// pedagogic.js/opening.js/finales.js ; "exercise"/"editor" ne l'appellent
+// jamais) la réservent. Appelée depuis setActiveMode() (controls.js) à
+// chaque changement de mode, donc dès le début de la partie — jamais
+// seulement au moment du message lui-même, pour qu'aucun passage vide→plein
+// ne décale plus jamais l'échiquier pendant la partie elle-même (voir
+// board.css pour le détail du compromis "hauteur réservée en permanence,
+// vide par défaut" retenu).
+const GAME_OVER_BANNER_RESERVE_MODES = ["free", "pedagogic", "opening", "finale"];
+
+function _updateGameOverBannerReserve(mode) {
+  const el = document.getElementById("game-over-banner");
+  if (!el) return;
+  el.classList.toggle("game-over-banner-reserve", GAME_OVER_BANNER_RESERVE_MODES.indexOf(mode) !== -1);
 }
 
 document.addEventListener("DOMContentLoaded", () => {

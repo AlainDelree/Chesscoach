@@ -255,7 +255,27 @@ function finaleAdversaireVarieEnabled() {
 }
 
 function onFinaleAdversaireVarieChange() {
-  _finaleAideStorageSet(FINALE_LS_ADVERSAIRE_VARIE, finaleAdversaireVarieEnabled());
+  const enabled = finaleAdversaireVarieEnabled();
+  _finaleAideStorageSet(FINALE_LS_ADVERSAIRE_VARIE, enabled);
+  // Issue #172 point 9 : le serveur lit cette case à CHAQUE coup d'Alain
+  // (finale_move, champ adversaire_varie, voir plus bas) — cocher/décocher
+  // en cours de partie ne change donc RIEN tout de suite, seulement à partir
+  // de la prochaine réponse de l'adversaire. Comportement serveur inchangé
+  // (hors périmètre de cette issue) ; seul ce message sur la ligne d'état
+  // manquait jusqu'ici pour le dire clairement (question posée par Alain).
+  // Uniquement pendant une VRAIE partie en cours — en dehors (aucune finale
+  // chargée, partie déjà terminée, ou démonstration où ce réglage n'a de
+  // toute façon aucun effet puisque finale_move n'est jamais émis) le
+  // changement ne concerne que la prochaine finale lancée, déjà clair sans
+  // message.
+  if (finaleActive && finaleGame && !finaleGameOver && !finaleDemoActive) {
+    const statusEl = document.getElementById("finale-status");
+    if (statusEl) {
+      statusEl.textContent = enabled
+        ? "Adversaire varié activé à partir du prochain coup."
+        : "Adversaire varié désactivé à partir du prochain coup.";
+    }
+  }
 }
 
 function applyFinaleHachuresClass() {
@@ -488,10 +508,24 @@ function _finalePopulateDemoLigneSelect() {
   const wrapEl = document.getElementById("finale-demo-ligne-wrap");
   const selectEl = document.getElementById("finale-demo-ligne-select");
   if (!wrapEl || !selectEl) return;
+  // Issue #172 point 3 : le menu "Ligne" se place juste sous la liste
+  // déroulante de la catégorie EFFECTIVEMENT utilisée pour la finale en
+  // cours (finaleActiveSelectId — "finale-select" ou "mat-select") plutôt
+  // que dans le groupe "Démonstration", loin de cette liste. Déplacement du
+  // même nœud DOM (jamais dupliqué), même mécanique que les emplacements
+  // mobiles ailleurs dans l'appli (_registerMobileRelocatable, controls.js) —
+  // sans effet si la ligne-cible est introuvable (gabarit modifié sans
+  // mettre à jour cet id : repli silencieux, le menu reste où il est).
+  const targetRowId = finaleActiveSelectId === "mat-select" ? "mat-select-row" : "finale-select-row";
+  const targetRow = document.getElementById(targetRowId);
+  if (targetRow && wrapEl.previousElementSibling !== targetRow) {
+    targetRow.insertAdjacentElement("afterend", wrapEl);
+  }
   const valides = finaleDemoLignes.filter((l) => l.valide);
   if (valides.length < 2) {
     wrapEl.style.display = "none";
     selectEl.innerHTML = "";
+    selectEl.removeAttribute("title");
     return;
   }
   selectEl.innerHTML = "";
@@ -499,6 +533,11 @@ function _finalePopulateDemoLigneSelect() {
     const opt = document.createElement("option");
     opt.value = l.fichier;
     opt.textContent = l.titre;
+    // Titre complet toujours affiché (pas de troncature volontaire côté
+    // CSS), mais le rendu natif du menu déroulant peut lui-même tronquer un
+    // titre très long selon le navigateur — l'infobulle (title) garantit
+    // alors que le texte complet reste consultable au survol.
+    opt.title = l.titre;
     selectEl.appendChild(opt);
   });
   // Le choix mémorisé (finaleDemoLigneChoisie) reste valable tant qu'il
@@ -510,7 +549,12 @@ function _finalePopulateDemoLigneSelect() {
     : valides[0].fichier;
   selectEl.value = valeur;
   finaleDemoLigneChoisie = valeur;
-  wrapEl.style.display = "inline-flex";
+  // Même infobulle sur le select lui-même : utile une fois replié (option
+  // choisie affichée seule, potentiellement tronquée visuellement si elle
+  // dépasse quand même la largeur de la colonne).
+  const choisie = valides.find((l) => l.fichier === valeur);
+  selectEl.title = choisie ? choisie.titre : "";
+  wrapEl.style.display = "flex";
 }
 
 // Issue #166, point 5 : changer de ligne en cours de démonstration relance

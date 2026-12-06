@@ -351,14 +351,38 @@
   .opening-suggestion-btn:hover { background: var(--cc-neutral-200); }
 }
 
-/* ── Bannière de fin de partie (issue #31) ──────────────────────────────────
+/* ── Bannière de fin de partie (issue #31, hauteur réservée issue #172
+   point 4) ──────────────────────────────────────────────────────────────
    Remplace la simple ligne de statut discrète par un bandeau nettement plus
    visible, placé au-dessus de l'échiquier. Couleur distincte selon le
    résultat quand il est connaissable (victoire/défaite du camp d'Alain) ;
    sinon (démonstration Stockfish-Stockfish, partie libre où les deux camps
    sont joués librement) une couleur neutre "mat" reste utilisée plutôt que
-   de deviner. */
+   de deviner.
+
+   Issue #172 point 4 : masqué (display:none, aucune réservation d'espace)
+   par défaut — EXACTEMENT comme avant cette issue — mais dès qu'un mode de
+   partie qui peut l'utiliser est actif (.game-over-banner-reserve, posée par
+   _updateGameOverBannerReserve() depuis setActiveMode(), board.js/
+   controls.js, voir la liste GAME_OVER_BANNER_RESERVE_MODES), une hauteur
+   MINIMALE est réservée en PERMANENCE pour la durée de la partie (pas
+   seulement pendant le message lui-même) — vide (aucun fond/bordure, classe
+   de catégorie absente) tant qu'aucune partie n'est terminée. Avant ce
+   correctif, le passage display:none → display:block au moment précis de la
+   fin de partie (et le retour à display:none au redémarrage) insérait/
+   retirait toute la hauteur du bandeau d'un coup, ce qui décalait
+   l'échiquier juste en dessous (signalé par Alain : "l'échiquier saute").
+   Solution retenue : réserver l'espace plutôt qu'une superposition — plus
+   simple ici (pas de souci de recouvrement du plateau par un message qui
+   peut contenir un bouton "Analyser"/"Commenter", pas de calque
+   supplémentaire à gérer) ; le prix est ce bandeau vide en permanence
+   pendant la partie, assumé par la consigne de l'issue. 48px couvre le texte
+   sur une seule ligne (cas normal) ; un message exceptionnellement long sur
+   un écran étroit peut repasser sur 2 lignes (min-height, pas max-height) —
+   le bandeau grandit alors légèrement, seul cas où l'échiquier peut encore
+   être décalé (limite assumée, plus simple qu'une troncature). */
 .game-over-banner {
+  display: none;
   margin-bottom: 8px;
   padding: 10px 14px;
   border-radius: var(--cc-radius-md);
@@ -366,6 +390,15 @@
   font-weight: 700;
   text-align: center;
   border: 2px solid transparent;
+  box-sizing: border-box;
+}
+.game-over-banner.game-over-banner-reserve {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  min-height: 48px;
 }
 .game-over-banner--victoire { background: #d4edda; color: #1b5e20; border-color: #4caf50; }
 .game-over-banner--defaite  { background: #f8d7da; color: #7a1220; border-color: #f44336; }
@@ -1090,6 +1123,55 @@
   font-size: 0.78rem;
   color: var(--cc-text-muted);
   margin: 2px 0 0 26px;
+}
+
+/* ── Nettoyage de l'écran en mode finale (issue #172, points 6/7/8) ────────
+   Classe unique "finale-mode-active" (posée par setActiveMode(), controls.js
+   — vrai dès qu'une finale est le mode interactif actif, y compris pendant
+   une démonstration/répétition guidée ou après la fin de la partie, jamais
+   remise à null par une fin de partie normale, cf. docs/contexte/finales.md)
+   plutôt que trois classes séparées : les trois éléments ci-dessous ne
+   concernent QUE le mode finale et sont retirés ensemble du même geste.
+   !important nécessaire pour les deux premiers, comme la règle déjà
+   existante "body.mode-controls-mismatch #shared-mode-controls" ci-dessus :
+   plusieurs scripts (_updateActionBarState/mobile_game.js,
+   updateSharedControlBar/updateReviewControlsEnabled, controls.js) posent
+   eux-mêmes un style.display selon le mode/l'état de la partie — cette règle
+   doit prévaloir quel que soit l'ordre d'exécution.
+
+   - #review-move-info-row ("Position initiale"/"Coup N", point 6) : propre à
+     la revue PGN (renderReview(), jamais appelée pendant une partie de
+     finale interactive) — restait donc figé sur "Position initiale" tout du
+     long, sans rapport avec la partie réellement en cours. Laissé tel quel
+     dans les autres modes (hors périmètre de cette issue).
+   - #shared-mode-controls ("Contrôles du mode actif", point 7) : "Reprendre
+     mon coup"/"Abandonner"/"Demander l'avis du coach" font doublon en mode
+     finale avec "Reculer d'un coup complet"/un clic sur un coup de
+     l'historique (groupe "Jouer"), "Recommencer cette finale" (réinitialise
+     intégralement l'état serveur de la finale, de la démonstration ET de la
+     répétition guidée — _finale_demo_active/_finale_demo_board/
+     _finale_repetition_active, voir on_finale_start, app.py — ainsi que le
+     bandeau de fin de partie côté client, hideGameOverBanner() dans
+     loadSelectedFinale(), finales.js) et la case "Commenter chaque coup" +
+     la zone de question libre du panneau coach. Vérifié avant ce masquage :
+     on_finale_abandon (app.py) ne réinitialise RIEN que on_finale_start ne
+     réinitialise déjà (mêmes variables globales, remises à une position
+     active plutôt qu'à None) — aucun état serveur ne reste orphelin une fois
+     ce panneau masqué.
+   - #review-prev-btn/#review-next-btn/#review-bestmove-btn (navigation
+     générique, point 8) : déjà grisés en mode finale (activeMode truthy,
+     updateReviewControlsEnabled(), controls.js) donc inopérants — prêtent à
+     confusion à côté de "Coup précédent"/"Coup suivant" de la démonstration.
+     "Retourner"/"Extraire le FEN" (#review-flip-btn/.review-fen-btn-full)
+     restent toujours utiles en mode finale et ne sont pas concernés. */
+body.finale-mode-active #review-move-info-row,
+body.finale-mode-active #shared-mode-controls {
+  display: none !important;
+}
+body.finale-mode-active #review-prev-btn,
+body.finale-mode-active #review-next-btn,
+body.finale-mode-active #review-bestmove-btn {
+  display: none;
 }
 
 /* ── Menu repliable "Ajouter une position" (issue #168, point 4) ──────────

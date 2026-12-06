@@ -87,7 +87,17 @@ function setActiveMode(mode) {
   // Issue #168, point 3 : réplie/déplie le panneau coach selon le mode —
   // bouton de bascule visible et préférence mémorisée (localStorage)
   // UNIQUEMENT en mode finale, toujours déplié ailleurs (board.js).
-  if (typeof _coachDrawerApplyForMode === "function") _coachDrawerApplyForMode(mode);
+  if (typeof _coachDrawerApplyForMode === "function") _coachDrawerApplyForMode();
+  // Issue #172 point 4 : réserve/libère la hauteur du bandeau de fin de
+  // partie pour ce mode — voir _updateGameOverBannerReserve (board.js).
+  if (typeof _updateGameOverBannerReserve === "function") _updateGameOverBannerReserve(mode);
+  // Issue #172 points 6/7/8 : masque en mode finale le libellé "Position
+  // initiale" (#review-move-info-row), le panneau "Contrôles du mode actif"
+  // (#shared-mode-controls) et les boutons génériques "Précédent"/"Suivant"/
+  // "Meilleur coup" (#review-prev-btn/#review-next-btn/#review-bestmove-btn,
+  // déjà grisés par updateReviewControlsEnabled() ci-dessus) — voir board.css
+  // pour le détail de ce qui reste couvert par ailleurs dans ce mode.
+  document.body.classList.toggle("finale-mode-active", mode === "finale");
   // Masque immédiatement le tableau "Lignes du coach" des modes de partie/
   // revue (issue #68) au passage vers exercice/éditeur, même si des lignes
   // restaient affichées d'un mode précédent pas encore réinitialisé.
@@ -123,6 +133,10 @@ function switchModeTab(tabKey) {
   // mobile) ne doit rien effacer tant qu'on reste dans le même mode.
   if (tabKey !== currentModeTab && typeof coachClear === "function") coachClear();
   currentModeTab = tabKey;
+  // Issue #172 point 1 : replie (ou laisse déplié) le panneau coach dès ce
+  // changement d'ONGLET, sans attendre qu'une finale soit réellement chargée
+  // (setActiveMode("finale")) — voir _coachDrawerApplyForMode (board.js).
+  if (typeof _coachDrawerApplyForMode === "function") _coachDrawerApplyForMode();
   // Issue #71 point 2 : remonter tout en haut à chaque changement de mode —
   // sans ça, la position de défilement laissée par le mode précédent reste
   // active et peut immédiatement déclencher l'état "plateau réduit" du

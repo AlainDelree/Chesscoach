@@ -211,20 +211,40 @@ def test_js_panneau_coach_repliable_en_mode_finale():
     print("  ✓ Mémorisation localStorage avec repli try/catch des deux côtés")
 
     # _coachDrawerApplyForMode : active le bouton + restaure l'état
-    # UNIQUEMENT pour "finale", toujours déplié ailleurs.
+    # UNIQUEMENT pour "finale", toujours déplié ailleurs. Depuis l'issue #172
+    # (point 1), la distinction mode/onglet "finale" vit dans le helper
+    # _coachDrawerIsFinaleContext() (appelé SANS paramètre par
+    # _coachDrawerApplyForMode, qui n'a donc plus elle-même ce littéral) —
+    # pour que le panneau se replie dès l'ONGLET "Travail de finales" plutôt
+    # que seulement au chargement réel d'une finale (saut visible évité).
     apply_fn = _extract_block(board_js, "function _coachDrawerApplyForMode", ["\n}\n"])
-    if apply_fn is None or 'mode === "finale"' not in apply_fn:
-        print("  ✗ _coachDrawerApplyForMode ne distingue pas le mode finale des autres modes")
+    if apply_fn is None or "_coachDrawerIsFinaleContext()" not in apply_fn:
+        print("  ✗ _coachDrawerApplyForMode n'appelle pas _coachDrawerIsFinaleContext()")
         return False
-    print("  ✓ _coachDrawerApplyForMode réserve le repli/bouton au mode finale")
+    context_fn = _extract_block(board_js, "function _coachDrawerIsFinaleContext", ["\n}\n"])
+    if (
+        context_fn is None
+        or 'currentModeTab === "finale"' not in context_fn
+        or 'activeMode === "finale"' not in context_fn
+    ):
+        print("  ✗ _coachDrawerIsFinaleContext ne distingue pas le mode/l'onglet finale des autres")
+        return False
+    print("  ✓ _coachDrawerApplyForMode (via _coachDrawerIsFinaleContext) réserve le repli/bouton au mode/onglet finale")
 
-    # Appelée depuis setActiveMode() (controls.js), seul point d'entrée du
-    # changement de mode.
+    # Appelée depuis setActiveMode() ET switchModeTab() (controls.js) — ce
+    # dernier depuis l'issue #172, pour répondre dès le changement d'onglet
+    # sans attendre qu'une finale soit réellement chargée.
     set_active = _extract_block(controls_js, "function setActiveMode", ["// ── Onglets par mode"])
-    if set_active is None or "_coachDrawerApplyForMode(mode)" not in set_active:
-        print("  ✗ setActiveMode() n'appelle pas _coachDrawerApplyForMode(mode)")
+    if set_active is None or "_coachDrawerApplyForMode()" not in set_active:
+        print("  ✗ setActiveMode() n'appelle pas _coachDrawerApplyForMode()")
         return False
-    print("  ✓ setActiveMode() (controls.js) appelle _coachDrawerApplyForMode(mode) à chaque changement de mode")
+    print("  ✓ setActiveMode() (controls.js) appelle _coachDrawerApplyForMode() à chaque changement de mode")
+
+    switch_tab = _extract_block(controls_js, "function switchModeTab", ["\n}\n"])
+    if switch_tab is None or "_coachDrawerApplyForMode()" not in switch_tab:
+        print("  ✗ switchModeTab() n'appelle pas _coachDrawerApplyForMode() (issue #172, point 1)")
+        return False
+    print("  ✓ switchModeTab() (controls.js) appelle aussi _coachDrawerApplyForMode() à chaque changement d'onglet")
 
     # Dépli automatique sur une vraie réponse du coach (jamais pour
     # "je joue ..."/l'annonce de chargement, même filtre que le plateau

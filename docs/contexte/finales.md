@@ -1,6 +1,6 @@
 # Mode "Travail de finales" (issue #10, étoffé par les issues #13/#28/#29/#35-37/#52/#156/#157/#162/#168)
 
-## Organisation de l'écran (issue #168)
+## Organisation de l'écran (issue #168, finitions #172)
 
 Réorganisation d'affichage uniquement (`templates/index.html`/`static/
 board.css`/`static/finales.js`) : aucun événement serveur, calcul, verdict,
@@ -44,10 +44,18 @@ indisponible) ; redéplié automatiquement, sans modifier la préférence
 mémorisée, dès que le coach répond réellement (`_coachDrawerExpandOnResponse`,
 appelée depuis `_coachRenderBubble` avec le même filtre que le plateau
 réduit mobile — jamais pour "je joue ..."/l'annonce de chargement). Seul
-point d'entrée qui active/désactive ce mécanisme : `_coachDrawerApplyForMode(mode)`
-(`board.js`), appelée par `setActiveMode()` (`controls.js`) à chaque
-changement de mode — toujours déplié et bouton masqué pour tout mode autre
-que `"finale"`, comportement de ces autres modes strictement inchangé.
+point d'entrée qui active/désactive ce mécanisme : `_coachDrawerApplyForMode()`
+(`board.js`), appelée à la fois par `setActiveMode()` ET `switchModeTab()`
+(`controls.js`) — SANS paramètre depuis l'issue #172 : le contexte "finale"
+est déterminé en interne par `_coachDrawerIsFinaleContext()` (onglet
+`currentModeTab === "finale"` OU mode actif `activeMode === "finale"`, vrai
+dès qu'un seul des deux l'est). Avant l'issue #172, seul `setActiveMode
+("finale")` déclenchait le repli — qui n'a lieu qu'au chargement RÉEL d'une
+finale (choix dans le menu déroulant) : le panneau restait donc déplié tant
+qu'on se contentait de regarder l'onglet "Travail de finales", avec un saut
+visible au moment de choisir une finale. Toujours déplié et bouton masqué
+pour tout contexte où ni l'onglet ni le mode actif ne valent `"finale"`,
+comportement des autres modes strictement inchangé.
 
 **Trois groupes visibles et étiquetés** dans `#finale-extra-controls`
 ("Jouer"/"Démonstration"/"Aides", `.finale-group-label`) + un menu repliable
@@ -63,6 +71,101 @@ vit toujours DANS ce menu — doit rester atteignable. "Camps inversés" (reste
 dans `#finale-picker-row`, inchangé) a désormais une aide visible en plus de
 l'infobulle existante (`#finale-inverser-camps-aide`) quand elle est
 désactivée pour une position posée.
+
+**Historique des coups** (`#historique`, panneau partagé par tous les modes
+de partie, issue #172 point 2) : suit désormais automatiquement le dernier
+coup joué — `renderHistory()` (`board.js`) remplace tout le contenu de
+`#historique` à chaque coup (`innerHTML`), ce qui remettait sinon
+systématiquement son défilement interne à zéro (`max-height`/
+`overflow-y:auto`, déjà posés avant cette issue) : les derniers coups d'une
+longue partie restaient donc hors champ tant qu'on ne redescendait pas
+manuellement, et ce jusqu'au coup suivant qui annulait ce défilement. En
+partie interactive (`liveMode`), `scrollTop = scrollHeight` après chaque
+rendu ; en revue PGN, la ligne surlignée (`[data-active-move="1"]`, posé sur
+la cellule active) est suivie via `scrollIntoView({block:"nearest"})` à la
+place. Comportement partagé par tous les modes qui utilisent ce panneau
+(libre/pédagogique/ouverture/finale/exercice/revue), jamais spécifique au
+mode finale.
+
+**Menu "Ligne"** (`#finale-demo-ligne-wrap`, issue #172 point 3) : déplacé
+par JS directement sous la liste déroulante de la catégorie EFFECTIVEMENT
+utilisée (`#finale-select-row`/`#mat-select-row`, selon `finaleActiveSelectId`)
+à chaque appel de `_finalePopulateDemoLigneSelect()` — `insertAdjacentElement
+("afterend", wrapEl)` sur le nœud DOM réel, jamais dupliqué (même mécanique
+que les emplacements mobiles ailleurs dans l'appli). Pleine largeur de la
+colonne (`width:100%`), titre complet affiché sans troncature CSS
+volontaire ; `title` posé à la fois sur le `<select>` (option choisie) ET
+chaque `<option>`, pour une infobulle avec le titre complet si le rendu
+natif du navigateur tronque quand même l'option dans le menu déroulant.
+
+**Bandeau de fin de partie** (`#game-over-banner`, panneau partagé par
+free/pedagogic/opening/finale, issue #172 point 4) : hauteur RÉSERVÉE en
+permanence pendant toute la durée d'une partie plutôt qu'insérée/retirée au
+moment précis du message — avant cette issue, le passage `display:none` →
+`display:block` à la fin de partie (et le retour à `none` au redémarrage)
+décalait l'échiquier juste en dessous. Classe `game-over-banner-reserve`
+(CSS, `board.css`) posée par `_updateGameOverBannerReserve(mode)` (`board.js`,
+`GAME_OVER_BANNER_RESERVE_MODES = ["free","pedagogic","opening","finale"]`),
+appelée depuis `setActiveMode()` — PAS seulement au moment du message : vide
+(aucun fond/bordure) tant qu'aucune partie n'est terminée, `min-height:48px`
+(une ligne de texte) dès que le mode l'utilise. `showGameOverBanner`/
+`hideGameOverBanner` (`board.js`) préservent systématiquement cette classe
+en reconstruisant `className` (jamais `style.display`, entièrement piloté
+par CSS désormais) — solution "zone réservée" retenue plutôt qu'une
+superposition : plus simple ici (pas de recouvrement du plateau par un
+message qui peut contenir un bouton "Analyser"/"Commenter", pas de calque
+supplémentaire). Limite assumée : un message exceptionnel sur deux lignes
+(écran étroit + bouton) peut dépasser `min-height` et décaler à nouveau
+l'échiquier — cas rare, volontairement pas de troncature.
+
+**Ligne d'état sous l'échiquier** (`#game-status-line`, conçue à l'origine
+pour la bande compacte mobile — son `display:none` par défaut n'est en fait
+posé QUE dans la media query `<900px`, comportement préexistant hors
+périmètre de l'issue #172, qui la rend donc aussi visible sur grand écran)
+reformulée avec libellés/séparateurs explicites UNIQUEMENT en mode finale
+(`updateGameStatusLine()`, `board.js`, branche `activeMode === "finale"`) :
+"Coup 43 — dernier coup : Bc3#" / "● matériel : Blancs +6 — trait aux
+Noirs" plutôt que "Coup 43 · Bc3#" / "●Blancs +6Trait aux Noirs" collés.
+`title` sur le libellé "matériel" explique le barème (pion=1, cavalier/
+fou=3, tour=5, dame=9). Les trois autres modes qui partagent la même ligne
+(libre/pédagogique/ouverture) gardent le format compact d'origine, pensé
+pour la largeur mobile étroite — branche `else`, strictement inchangée.
+
+**Nettoyage de l'écran en mode finale** (issue #172 points 6/7/8) : classe
+unique `finale-mode-active` sur `<body>`, posée par `setActiveMode()`
+(`controls.js`, vrai dès que `activeMode === "finale"`) plutôt que trois
+classes séparées — règles CSS dans `board.css` :
+- `#review-move-info-row` ("Position initiale"/"Coup N") masqué : propre à
+  la revue PGN (`renderReview()`, jamais appelée pendant une partie de
+  finale interactive) — restait figé sur "Position initiale" sans rapport
+  avec la partie en cours. Laissé tel quel dans les autres modes.
+- `#shared-mode-controls` ("Contrôles du mode actif") masqué : "Reprendre
+  mon coup"/"Abandonner"/"Demander l'avis du coach" font doublon en mode
+  finale avec respectivement un clic sur un coup de l'historique/"Reculer
+  d'un coup complet", "Recommencer cette finale" (réinitialise intégralement
+  `_finale_camp_alain`/`_finale_demo_active`/`_finale_demo_board`/
+  `_finale_repetition_active` côté serveur via `on_finale_start`, PLUS le
+  bandeau de fin de partie côté client via `hideGameOverBanner()` dans
+  `loadSelectedFinale()`) et la case "Commenter chaque coup" + la zone de
+  question libre du panneau coach. Vérifié avant ce masquage : `on_finale_
+  abandon` (app.py) ne réinitialise RIEN que `on_finale_start` ne
+  réinitialise déjà (mêmes variables globales, remises à une position
+  active plutôt qu'à `None`) — aucun état serveur ne reste orphelin. Les
+  gestionnaires serveur et le code JS de ces trois fonctions restent
+  intacts (utilisés par d'autres modes/des tests) : seul l'AFFICHAGE change.
+- `#review-prev-btn`/`#review-next-btn`/`#review-bestmove-btn` masqués :
+  déjà grisés en mode finale (`updateReviewControlsEnabled()`) donc
+  inopérants, prêtaient à confusion à côté de "Coup précédent"/"Coup
+  suivant" de la démonstration. "Retourner"/"Extraire le FEN" restent.
+
+**"Adversaire varié" — message de bascule** (issue #172 point 9) :
+`onFinaleAdversaireVarieChange()` (`finales.js`) affiche désormais sur la
+ligne d'état (`#finale-status`) "Adversaire varié activé/désactivé à partir
+du prochain coup." quand la case est cochée/décochée PENDANT une partie
+réellement en cours (`finaleActive && finaleGame && !finaleGameOver &&
+!finaleDemoActive`) — le serveur continue de lire cette case à chaque
+`finale_move` (comportement serveur inchangé, hors périmètre), le message
+ne fait que le dire clairement.
 
 ## Fonctionnement actuel
 
