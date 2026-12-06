@@ -5,11 +5,14 @@ __pycache__/
 .env
 
 # Données personnelles (PGN importés, mémoire du coach...) — dépôt public,
-# ne jamais committer. Exception (issue #162) : data/demos/ (PGN de
-# démonstration de finales déposés par Alain — lignes d'échecs publiques,
-# aucune valeur sensible) reste suivi par git, donc exclu de cette règle
-# via "data/*" + ré-inclusion explicite plutôt que "data/" seul (qui
-# empêcherait toute ré-inclusion d'un sous-dossier).
+# ne jamais committer. Exception partielle (issue #162, resserrée par
+# l'issue #178) : data/demos/ (dossier des PGN de démonstration de
+# finales déposés par Alain) est d'abord ré-inclus dans "data/*" via
+# "data/*" + ré-inclusion explicite plutôt que "data/" seul (qui
+# empêcherait toute ré-inclusion d'un sous-dossier) — MAIS ses fichiers
+# *.pgn eux-mêmes sont ensuite regitignorés plus bas (issue #178, données
+# locales comme le reste de data/) : seul data/demos/README.md reste
+# effectivement suivi par git dans ce dossier.
 data/*
 !data/demos/
 !data/demos/**
@@ -19,5 +22,7 @@ data/*
 # (~1 Go, déposés manuellement par Alain), jamais à committer.
 engines/syzygy/
 
-# PGN de demonstration : donnees locales (README.md reste suivi)
+# PGN de démonstration de finales (issue #178) : données locales, jamais
+# committées (seul data/demos/README.md reste suivi par git) — qu'un PGN
+# non suivi ne bloque plus la fusion d'une issue.
 data/demos/*.pgn

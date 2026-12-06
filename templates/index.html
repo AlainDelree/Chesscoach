@@ -2332,6 +2332,27 @@
                      voir updateFinaleDemoPrevButton/finales.js). -->
                 <button type="button" id="finale-demo-prev-btn" onclick="finaleDemoPrev()" style="display:none;">Coup précédent</button>
                 <button type="button" id="finale-demo-next-btn" onclick="finaleDemoNext()" style="display:none;">Coup suivant</button>
+                <!-- "Ajouter une recette PGN" (issue #178) : juste à côté de
+                     "Voir une démonstration" — agit sur la finale ACTUELLEMENT
+                     choisie dans la liste "Finales" (désactivé pour un mat/une
+                     position posée/importée/tirée au hasard ou pendant une
+                     démonstration/répétition en cours, updateFinaleDemoAddButton,
+                     static/finale_demo_add.js). Distinct du menu "Ajouter une
+                     position"/"Ajouter une position d'entraînement" ci-dessous
+                     (qui crée un nouvel EXERCICE, pas une recette pour celui
+                     déjà choisi) — voir les deux infobulles. -->
+                <button type="button" id="finale-demo-add-toggle-btn" onclick="toggleFinaleDemoAddPanel()" disabled title="Pour ajouter la suite de coups d'une démonstration à la finale choisie.">Ajouter une recette PGN</button>
+              </div>
+              <div id="finale-demo-add-aide" style="display:none; font-size:0.78rem; color:var(--cc-text-muted); margin-top:2px;"></div>
+              <div id="finale-demo-add-panel" style="display:none; flex-direction:column; gap:6px; margin-top:6px; padding:8px; border:1px solid var(--cc-border, #555); border-radius:6px;">
+                <div style="font-size:0.8rem;">
+                  Une recette est la suite de coups à suivre jusqu'au mat ; elle
+                  doit partir exactement de la position de la finale choisie.
+                </div>
+                <input type="file" id="finale-demo-add-file" accept=".pgn,text/plain" onchange="onFinaleDemoAddFileChange(event)">
+                <textarea id="finale-demo-add-textarea" placeholder="...ou collez un PGN ici" rows="4" style="width:100%; box-sizing:border-box; font-family:monospace; font-size:0.76rem;"></textarea>
+                <button type="button" id="finale-demo-add-save-btn" onclick="finaleDemoAddSave()">Enregistrer la recette</button>
+                <div id="finale-demo-add-status" style="font-size:0.78rem; color:var(--cc-text-muted);"></div>
               </div>
               <!-- Issue #175, point 6 : explication brève quand "Voir une
                    démonstration" est grisé pour une position au hasard
@@ -2374,7 +2395,7 @@
                  "Modifier la position" (groupe "Jouer" ci-dessus) rouvre
                  #finale-pose-panel, pour que le formulaire reste atteignable. -->
             <div class="finale-group" id="finale-group-add-position">
-              <button type="button" id="finale-add-position-toggle-btn" onclick="toggleFinaleAddPositionMenu()">Ajouter une position ▾</button>
+              <button type="button" id="finale-add-position-toggle-btn" onclick="toggleFinaleAddPositionMenu()" title="Pour créer un nouvel exercice : poser une position ou importer une partie. Ce n'est pas une recette de démonstration.">Ajouter une position d'entraînement ▾</button>
               <div id="finale-add-position-menu" style="display:none; flex-direction:column; gap:8px;">
                 <!-- Import PGN (issue #163) : bouton + petit panneau — voir
                      static/finale_pgn_import.js. Mise en page en colonne
@@ -2907,6 +2928,7 @@
   <script src="{{ url_for('static', filename='opening.js') }}"></script>
   <script src="{{ url_for('static', filename='finales.js') }}"></script>
   <script src="{{ url_for('static', filename='finale_pgn_import.js') }}"></script>
+  <script src="{{ url_for('static', filename='finale_demo_add.js') }}"></script>
   <script src="{{ url_for('static', filename='editor.js') }}"></script>
   <script src="{{ url_for('static', filename='finale_pose.js') }}"></script>
   <script src="{{ url_for('static', filename='finale_hasard.js') }}"></script>

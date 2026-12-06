@@ -29,8 +29,10 @@ Chaque entrée :
 
 import json
 import logging
+import os
 import re
 import shutil
+import tempfile
 import unicodedata
 from datetime import datetime
 from pathlib import Path
@@ -242,10 +244,26 @@ def _load() -> list[dict]:
 
 
 def _save(entries: list[dict]) -> None:
+    """Écrit data/finales.json de façon ATOMIQUE (issue #178, point 3 bis :
+    "jamais d'écriture partielle ni corrompue en cas d'erreur") — le JSON
+    complet est d'abord écrit dans un fichier temporaire du MÊME dossier,
+    puis déplacé sur la destination finale (os.replace, atomique sur un
+    même système de fichiers) : une erreur en cours d'écriture (disque
+    plein, process interrompu) laisse alors le fichier existant intact,
+    jamais un JSON à moitié écrit."""
     path = Path(config.FINALES_PATH)
     path.parent.mkdir(parents=True, exist_ok=True)
-    with open(path, "w", encoding="utf-8") as f:
-        json.dump(entries, f, ensure_ascii=False, indent=2)
+    fd, tmp_name = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(entries, f, ensure_ascii=False, indent=2)
+        os.replace(tmp_name, path)
+    except Exception:
+        try:
+            os.unlink(tmp_name)
+        except OSError:
+            pass
+        raise
 
 
 def _valid_entry(entry: dict) -> bool:
@@ -348,6 +366,50 @@ def add_finale(
     return entry
 
 
+def _sauvegarder_avant_ecriture(path: Path) -> None:
+    """Copie de sauvegarde datée de `path` (s'il existe), juste avant une
+    écriture qui modifie/remplace une entrée existante — jamais pour un
+    simple ajout (fusionner_mats_fournis ci-dessous, puis modifier_fen,
+    issue #178) : extrait en fonction partagée pour que les deux
+    réutilisent exactement la même convention de nommage."""
+    if not path.exists():
+        return
+    horodatage = datetime.now().strftime("%Y%m%d_%H%M%S")
+    backup_path = path.with_name(f"{path.stem}.backup_{horodatage}{path.suffix}")
+    shutil.copy2(path, backup_path)
+    logger.info(f"Sauvegarde de {path} vers {backup_path}.")
+
+
+def modifier_fen(finale_id: str, nouvelle_fen: str) -> dict | None:
+    """Remplace la position de départ (champ "fen") d'une entrée existante
+    de data/finales.json (issue #178, point 3 bis : bouton "Ajouter une
+    recette PGN", cas où la recette fournie part d'une autre position que
+    la finale choisie, confirmé par Alain) — seul le champ "fen" change,
+    id/nom/camp_alain/description/categorie restent ceux déjà en place.
+
+    Sauvegarde datée du fichier avant l'écriture (_sauvegarder_avant_ecriture
+    ci-dessus, même convention que fusionner_mats_fournis) et écriture
+    atomique (_save ci-dessus) : jamais de fichier à moitié écrit ni
+    corrompu en cas d'erreur. Retourne l'entrée mise à jour, ou None si
+    `finale_id` est inconnu ou si `nouvelle_fen` rendrait l'entrée invalide
+    (FEN illégale) — dans ce cas, rien n'est écrit."""
+    entries = _load()
+    index = next((i for i, e in enumerate(entries) if e.get("id") == finale_id), None)
+    if index is None:
+        return None
+
+    nouvelle_entry = dict(entries[index])
+    nouvelle_entry["fen"] = nouvelle_fen
+    if not _valid_entry(nouvelle_entry):
+        return None
+
+    _sauvegarder_avant_ecriture(Path(config.FINALES_PATH))
+    entries[index] = nouvelle_entry
+    _save(entries)
+    logger.info(f"Position de départ de la finale {finale_id!r} remplacée (issue #178).")
+    return nouvelle_entry
+
+
 def fusionner_mats_fournis() -> list[dict]:
     """Ajoute à data/finales.json les positions de mats fournies par cette
     issue (_MATS_FOURNIS ci-dessous) dont l'id n'y figure pas encore —
@@ -363,11 +425,7 @@ def fusionner_mats_fournis() -> list[dict]:
     if not a_ajouter:
         return []
 
-    if path.exists():
-        horodatage = datetime.now().strftime("%Y%m%d_%H%M%S")
-        backup_path = path.with_name(f"{path.stem}.backup_{horodatage}{path.suffix}")
-        shutil.copy2(path, backup_path)
-        logger.info(f"Sauvegarde de {path} vers {backup_path} avant fusion des mats fournis.")
+    _sauvegarder_avant_ecriture(path)
 
     entries.extend(a_ajouter)
     _save(entries)

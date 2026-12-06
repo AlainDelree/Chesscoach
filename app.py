@@ -27,6 +27,7 @@ import coach_ratings
 import config
 import exercise_history
 import finale_adversaire_varie
+import finale_demo_add
 import finale_demos
 import finale_hasard
 import finale_pgn_import
@@ -4810,6 +4811,241 @@ def on_finale_pgn_import_save(data):
         "categorie": categorie,
         "demo_enregistree": demo_enregistree,
         "finales": [_finale_entry_pour_client(e) for e in finales.get_finales()],
+    })
+
+
+# =============================================================================
+# "Ajouter une recette PGN" (issue #178) : bouton du groupe "Démonstration",
+# à côté de "Voir une démonstration" — associe un fichier de démonstration
+# (finale_demos.py) à la finale ACTUELLEMENT CHOISIE dans la liste
+# "Finales" (jamais un mat/une position posée/importée/tirée au hasard,
+# vérifié aussi côté client). Entièrement sans état, comme l'import PGN
+# ci-dessus : chaque appel revalide tout depuis zéro (texte PGN complet
+# retransmis, jamais de confiance dans un résultat d'un appel précédent).
+#
+# Trois confirmations non bloquantes, chacune transmise en PREMIER SANS
+# jamais rien écrire ni modifier data/finales.json :
+#   - confirmer_remplacement_position (point 3 bis) : la recette part d'une
+#     autre position que la finale choisie — remplacer la position de
+#     départ de la finale par celle de la recette ?
+#   - confirmer_verdict_nouvelle_position : une fois le remplacement
+#     accepté, la NOUVELLE position semble nulle/perdante pour le camp
+#     d'Alain (_verifier_position_depart_finale, réutilisée telle quelle) —
+#     remplacer quand même ?
+#   - confirmer_trait_adversaire (point 3 ter) : la recette commence par un
+#     coup de l'adversaire — elle ne sera pas retrouvée par "Voir une
+#     démonstration"/"Répétition guidée" tant que la finale fait jouer
+#     l'ordinateur en premier (bug connu, hors périmètre de cette issue,
+#     voir docs/contexte/finales.md) — enregistrer quand même ?
+# =============================================================================
+
+@socketio.on("finale_demo_add_save")
+def on_finale_demo_add_save(data):
+    """Bouton "Ajouter une recette PGN" (issue #178) : voir le commentaire
+    ci-dessus pour les trois confirmations non bloquantes. `data` ne porte
+    jamais de chemin/nom de fichier (seulement finale_id/pgn/les drapeaux de
+    confirmation) — le nom du fichier écrit est TOUJOURS construit par le
+    programme (finale_demo_add.nommer_fichier_demo, numéro libre suivant +
+    nom de la finale)."""
+    data = data or {}
+    finale_id = (data.get("finale_id") or "").strip()
+    pgn = data.get("pgn") or ""
+    confirmer_remplacement_position = bool(data.get("confirmer_remplacement_position"))
+    confirmer_verdict_nouvelle_position = bool(data.get("confirmer_verdict_nouvelle_position"))
+    confirmer_trait_adversaire = bool(data.get("confirmer_trait_adversaire"))
+    position_remplacee = False
+
+    entry = finales.get_finale_by_id(finale_id) if finale_id else None
+    if entry is None or entry.get("categorie") != "finale":
+        emit("finale_demo_add_save_response", {
+            "error": "finale_introuvable",
+            "message": "Choisissez d'abord une finale dans la liste « Finales ».",
+        })
+        return
+
+    if not pgn.strip():
+        emit("finale_demo_add_save_response", {"error": "vide", "message": "Aucun contenu PGN fourni."})
+        return
+    if len(pgn.encode("utf-8")) > config.FINALE_DEMO_AJOUT_MAX_OCTETS:
+        emit("finale_demo_add_save_response", {
+            "error": "trop_gros",
+            "message": (
+                f"Le texte dépasse la taille maximale acceptée "
+                f"({config.FINALE_DEMO_AJOUT_MAX_OCTETS // 1000} Ko)."
+            ),
+        })
+        return
+
+    parties, tronque = finale_pgn_import.lister_parties(pgn)
+    if not parties:
+        emit("finale_demo_add_save_response", {
+            "error": "non_pgn", "message": "Texte non reconnu comme PGN (aucune partie trouvée).",
+        })
+        return
+
+    board_finale = chess.Board(entry["fen"])
+    camp_alain = entry["camp_alain"]
+    matching, wrong_position, invalides = finale_demo_add.filtrer_parties_pour_finale(parties, board_finale)
+
+    # Point 3 bis : position de départ différente — confirmation
+    # interactive UNIQUEMENT pour un PGN d'une seule partie (le cas réel
+    # d'Alain : une recette à la fois) ; dans un lot de plusieurs parties,
+    # une position différente reste un simple refus plus bas, pour ne
+    # jamais combiner cette confirmation avec un lot hétérogène.
+    if len(parties) == 1 and wrong_position:
+        partie = wrong_position[0]
+        try:
+            board_nouvelle = chess.Board(partie.fen_depart)
+        except Exception:
+            emit("finale_demo_add_save_response", {
+                "error": "nouvelle_position_invalide",
+                "message": "Position de départ de la recette invalide.",
+            })
+            return
+
+        if not confirmer_remplacement_position:
+            recettes_orphelines = [
+                l["titre"] for l in finale_demos.lister_lignes_demo(board_finale) if l["valide"]
+            ]
+            emit("finale_demo_add_save_response", {
+                "error": "position_differente",
+                "message": (
+                    "La recette part d'une autre position que la finale. "
+                    "Remplacer la position de départ de la finale par celle de la recette ?"
+                ),
+                "fen_finale_actuelle": entry["fen"],
+                "fen_recette": partie.fen_depart,
+                "recettes_orphelines": recettes_orphelines,
+            })
+            return
+
+        status = board_nouvelle.status()
+        if status != chess.STATUS_VALID:
+            emit("finale_demo_add_save_response", {
+                "error": "nouvelle_position_invalide",
+                "message": "Position de départ de la recette illégale.",
+                "problems": _editor_status_problems(status),
+            })
+            return
+
+        verif_nouvelle = _verifier_position_depart_finale(board_nouvelle, camp_alain)
+        if verif_nouvelle["game_over_info"] is not None:
+            emit("finale_demo_add_save_response", {
+                "error": "nouvelle_position_invalide",
+                "message": (
+                    "Cette position est déjà terminée (mat/pat/nulle immédiate) — "
+                    "impossible de s'en servir comme départ de finale."
+                ),
+            })
+            return
+        if verif_nouvelle["verdict"] in ("nulle", "perdant") and not confirmer_verdict_nouvelle_position:
+            adjectif = "nulle" if verif_nouvelle["verdict"] == "nulle" else "perdante"
+            emit("finale_demo_add_save_response", {
+                "error": "verdict_nouvelle_position",
+                "message": (
+                    f"La nouvelle position de départ semble {adjectif} pour le camp "
+                    f"d'Alain ({verif_nouvelle['verdict_source']}) — remplacer quand même ?"
+                ),
+                **verif_nouvelle,
+            })
+            return
+
+        # Point 3 ter, vérifié AVANT toute écriture (y compris le
+        # remplacement de la position de départ de la finale, juste
+        # dessous) : si Alain annule à cette étape, rien ne doit avoir été
+        # modifié — jamais de position remplacée "à moitié confirmée".
+        camp_alain_color_nouvelle = chess.WHITE if camp_alain == "blancs" else chess.BLACK
+        if board_nouvelle.turn != camp_alain_color_nouvelle and not confirmer_trait_adversaire:
+            emit("finale_demo_add_save_response", {
+                "error": "trait_adversaire",
+                "message": (
+                    "Cette recette commence par un coup de l'adversaire ; elle ne sera pas "
+                    "trouvée tant que la finale fait jouer l'ordinateur en premier. Faire "
+                    "partir la recette avec le trait à votre camp."
+                ),
+            })
+            return
+
+        nouvelle_entry = finales.modifier_fen(entry["id"], board_nouvelle.fen())
+        if nouvelle_entry is None:
+            emit("finale_demo_add_save_response", {
+                "error": "nouvelle_position_invalide",
+                "message": "Impossible de mettre à jour la position de la finale.",
+            })
+            return
+        entry = nouvelle_entry
+        board_finale = board_nouvelle
+        matching, wrong_position = [partie], []
+        position_remplacee = True
+
+    if not matching:
+        details = [
+            {"titre": p.titre, "raison": "position de départ différente de celle de la finale"}
+            for p in wrong_position
+        ] + [
+            {"titre": p.titre, "raison": p.erreur or "ligne invalide"} for p in invalides
+        ]
+        emit("finale_demo_add_save_response", {
+            "error": "aucune_ligne_valide",
+            "message": "Aucune ligne n'a pu être ajoutée.",
+            "details": details,
+        })
+        return
+
+    # Point 3 ter : la recette part-elle avec le trait à l'adversaire ? Même
+    # position pour toutes les parties "matching" (déjà filtrées sur la
+    # même position de départ) — un seul calcul suffit.
+    camp_alain_color = chess.WHITE if camp_alain == "blancs" else chess.BLACK
+    if board_finale.turn != camp_alain_color and not confirmer_trait_adversaire:
+        emit("finale_demo_add_save_response", {
+            "error": "trait_adversaire",
+            "message": (
+                "Cette recette commence par un coup de l'adversaire ; elle ne sera pas "
+                "trouvée tant que la finale fait jouer l'ordinateur en premier. Faire "
+                "partir la recette avec le trait à votre camp."
+            ),
+        })
+        return
+
+    enregistrees = []
+    refusees = [
+        {"titre": p.titre, "raison": "position de départ différente de celle de la finale"}
+        for p in wrong_position
+    ] + [
+        {"titre": p.titre, "raison": p.erreur or "ligne invalide"} for p in invalides
+    ]
+    for partie in matching:
+        sans, raison = finale_demo_add.ligne_pour_finale(partie, board_finale)
+        if sans is None:
+            refusees.append({"titre": partie.titre, "raison": raison})
+            continue
+        doublon = finale_demo_add.nom_doublon(board_finale, partie.ucis)
+        if doublon:
+            refusees.append({
+                "titre": partie.titre,
+                "raison": f"doublon d'une ligne déjà enregistrée ({doublon})",
+            })
+            continue
+        chemin = finale_demo_add.ecrire_pgn_demo_recette(
+            entry["nom"], board_finale.fen(), sans, partie.commentaire_intro, partie.commentaires,
+        )
+        enregistrees.append(chemin.name)
+
+    message = f"{len(enregistrees)} recette(s) enregistrée(s)."
+    if refusees:
+        message += " " + "; ".join(f"{r['titre']} refusée ({r['raison']})" for r in refusees) + "."
+    if tronque:
+        message += " Limite de parties atteinte : les parties suivantes du fichier ont été ignorées."
+
+    emit("finale_demo_add_save_response", {
+        "id": entry["id"],
+        "fichiers": enregistrees,
+        "nb_acceptees": len(enregistrees),
+        "refusees": refusees,
+        "message": message,
+        "fen_finale": entry["fen"],
+        "position_remplacee": position_remplacee,
+        "lignes_demo": _finale_lignes_demo_pour_client(board_finale),
     })
 
 

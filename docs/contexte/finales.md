@@ -347,10 +347,11 @@ Jamais de commentaire automatique pendant une démonstration.
 
 **Source des coups de la démonstration** (issue #162, `finale_demos.py`) :
 au démarrage (`on_finale_demo_start`), le serveur cherche dans
-`config.FINALE_DEMOS_DIR` (`data/demos/`, dossier du dépôt — committé et
-public, EXCEPTION explicite à la règle `.gitignore` `data/*` plutôt que
-sous `DATA_DIR` comme le reste des données ; voir `data/demos/README.md`
-pour le format attendu) les fichiers `*.pgn` dont la position de départ
+`config.FINALE_DEMOS_DIR` (`data/demos/`, dossier du dépôt — chemin relatif
+au code plutôt que sous `DATA_DIR` comme le reste des données, mais ses
+fichiers `*.pgn` eux-mêmes sont gitignorés comme données locales depuis
+l'issue #178 : seul `data/demos/README.md`, qui documente le format
+attendu, reste suivi par git) les fichiers `*.pgn` dont la position de départ
 correspond à celle de la finale (comparaison UNIQUEMENT sur la disposition
 des pièces + le trait, compteurs de coups ignorés). Chaque ligne candidate
 est validée coup par coup avec python-chess DEPUIS la position de départ
@@ -781,6 +782,103 @@ de collision — jamais d'écrasement d'un fichier existant.
 Après un enregistrement réussi : la liste concernée (`finaleList`,
 `populateFinaleSelect()`) est rafraîchie côté client et un message confirme
 nom + liste.
+
+## Ajouter une recette PGN (issue #178)
+
+Distinct de l'import PGN ci-dessus (qui crée une NOUVELLE finale) : le
+bouton "Ajouter une recette PGN" (`#finale-demo-add-toggle-btn`, groupe
+"Démonstration", à côté de "Voir une démonstration" — `static/
+finale_demo_add.js`) ajoute une ligne de démonstration à la finale
+ACTUELLEMENT CHOISIE dans la liste "Finales" (`finale-select`), sans
+manipuler de fichier à la main. Retour d'Alain à l'origine de l'issue : il
+confondait ce geste avec "Ajouter une position" (devenu "Ajouter une
+position d'entraînement", voir plus bas), qui crée un nouvel EXERCICE,
+pas une recette.
+
+**Disponibilité** (`updateFinaleDemoAddButton()`) : mêmes conditions que
+"Position au hasard" (une finale de la liste "Finales", jamais un mat/une
+position posée/importée/tirée au hasard), PLUS jamais pendant une
+démonstration/répétition guidée déjà en cours (appelée depuis
+`updateFinaleDemoToggleButton()`, qui change exactement dans ces cas-là —
+aucun problème d'état réel identifié à l'écriture de cette issue pour une
+partie interactive normalement en cours, contrairement à la démonstration/
+répétition).
+
+**Vérification serveur** (`finale_demo_add.py` + `on_finale_demo_add_save`,
+app.py) : entièrement sans état, comme l'import PGN — le texte PGN complet
+(fichier choisi ou collé, `config.FINALE_DEMO_AJOUT_MAX_OCTETS`, 200 Ko)
+est retransmis et revalidé à chaque appel. Réutilise au maximum l'existant :
+`finale_pgn_import.lister_parties` pour lire/valider chaque partie du
+texte (une ou plusieurs), `finale_demos.position_cle`/`lister_lignes_demo`
+pour comparer à la position de départ de la finale choisie et lister les
+lignes déjà associées, `_verifier_position_depart_finale` pour la
+vérification théorique d'une éventuelle nouvelle position (point 3 bis).
+Chaque partie non conforme à la position de la finale, ou illégale, est
+listée avec sa raison précise (fichier/numéro de demi-coup fautif) ; les
+parties conformes sont réenregistrées comme des lignes distinctes.
+
+**Position de départ différente (point 3 bis)** — traité comme une
+confirmation interactive UNIQUEMENT pour un PGN d'UNE SEULE partie (le cas
+réel d'Alain : une recette à la fois) ; dans un lot de plusieurs parties,
+une position différente reste un simple refus, pour ne jamais combiner
+cette confirmation avec un lot hétérogène. Une fois confirmée : la
+nouvelle position est vérifiée comme une position posée (légale, pas de
+fin de partie immédiate — refus bloquant, sans confirmation possible — et
+verdict théorique, `_verifier_position_depart_finale` réutilisée telle
+quelle ; nulle/perdante pour le camp d'Alain → confirmation séparée,
+`confirmer_verdict_nouvelle_position`), puis `finales.modifier_fen`
+remplace UNIQUEMENT le champ `fen` de l'entrée (id/nom/camp_alain/
+description/categorie inchangés) — écriture atomique et sauvegarde datée
+avant modification (voir `finales._save`/`_sauvegarder_avant_ecriture`,
+réutilisée aussi par `fusionner_mats_fournis`). Les recettes déjà
+associées à l'ANCIENNE position sont listées avant confirmation
+(`recettes_orphelines`, jamais supprimées) pour qu'Alain sache qu'elles
+cesseront d'être trouvées pour cette finale.
+
+**Avertissement "Noirs en premier" (point 3 ter)** : tant que la
+démonstration/la répétition guidée cherchent une recette depuis la
+position COURANTE plutôt que la position de départ RÉELLE de la finale
+(limite connue, cas constaté par Alain avec roi + dame — voir "Source des
+coups de la démonstration" plus haut ; CORRIGER ce comportement est HORS
+PÉRIMÈTRE de cette issue, sujet d'une issue séparée), une recette dont la
+position de départ laisse le trait à l'adversaire ne sera jamais trouvée
+en pratique. Vérifié AVANT toute écriture (y compris un éventuel
+remplacement de position du point 3 bis — si Alain annule à cette étape,
+rien n'est modifié) : avertissement clair, enregistrement quand même
+possible via `confirmer_trait_adversaire`.
+
+**Nommage** (`finale_demo_add.nommer_fichier_demo`) : jamais le nom fourni
+par Alain (cette fonctionnalité n'expose d'ailleurs aucun champ "nom" côté
+client) — `NN_slug-du-nom-de-la-finale.pgn`, `NN` le numéro à deux
+chiffres le plus élevé déjà utilisé en préfixe dans `config.
+FINALE_DEMOS_DIR` plus un (fichiers sans préfixe numérique ignorés pour ce
+calcul, ex. `README.md`), jamais d'écrasement d'un fichier existant
+(numéro augmenté en cas de collision). Écriture par `finale_demo_add.
+ecrire_pgn_demo_recette`, même format de fichier que `finale_pgn_import.
+ecrire_pgn_demo` (étiquette `Event` distincte : `"Recette — <nom>"`).
+
+**Doublon** (`finale_demo_add.nom_doublon`) : une ligne dont la suite de
+coups (UCI) est identique à une ligne déjà enregistrée pour la même
+position n'est jamais réécrite — signalé dans la réponse, jamais une
+erreur bloquante pour les AUTRES lignes d'un même lot.
+
+**Mise à jour sans recharger la page** (point 4) : la réponse porte la
+liste à jour des lignes de démonstration pour la position de la finale
+(même forme que `finale_started`/`finale_demo_started`) — le client
+réutilise directement `finaleDemoLignes`/`_finalePopulateDemoLigneSelect()`/
+`updateFinaleDemoToggleButton()`, jamais de rechargement de la partie en
+cours. Si la position de départ de la finale a été remplacée (point 3
+bis), la partie actuellement affichée (si elle était déjà en cours) ne
+reflète PAS automatiquement la nouvelle position — message invitant à
+"Recommencer cette finale" pour la voir, plutôt qu'une reconstruction
+automatique de la partie en cours (hors périmètre, risque de perdre une
+progression en cours pour un cas rare).
+
+**Libellés distincts (point 5)** : "Ajouter une position" renommé "Ajouter
+une position d'entraînement" (`#finale-add-position-toggle-btn`), avec une
+infobulle rappelant qu'il s'agit de créer un nouvel EXERCICE (poser une
+position/importer une partie), pas une recette de démonstration — infobulle
+symétrique sur "Ajouter une recette PGN".
 
 ## Mode "Poser une position" (issue #164)
 

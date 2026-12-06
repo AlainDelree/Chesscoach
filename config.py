@@ -110,11 +110,21 @@ FINALES_PATH = DATA_DIR / "finales.json"
 
 # Dossier des PGN de démonstration de finales (issue #162, voir
 # finale_demos.py) — À LA DIFFÉRENCE de tout ce qui précède, PAS sous
-# DATA_DIR : ce dossier fait partie du dépôt (chemin relatif au code, pas au
-# profil utilisateur), committé et public — Alain y dépose un PGN par
-# finale (format documenté dans data/demos/README.md), jamais de données
-# personnelles. Voir .gitignore (exception explicite à la règle "data/").
+# DATA_DIR : chemin relatif au code, pas au profil utilisateur (le dossier
+# lui-même fait partie du dépôt, avec son README.md qui documente le
+# format attendu). Les fichiers *.pgn qu'Alain y dépose (un par finale),
+# eux, sont gitignorés comme le reste des données personnelles (issue
+# #178 — voir .gitignore, exception limitée à ce dossier et à son
+# README.md, plus data/demos/README.md).
 FINALE_DEMOS_DIR = Path(__file__).resolve().parent / "data" / "demos"
+
+# Mode "Travail de finales", bouton "Ajouter une recette PGN" (issue #178,
+# point 3) : taille maximale acceptée pour le texte PGN fourni (fichier
+# choisi ou texte collé), en octets UTF-8 — délibérément plus petite que
+# FINALE_PGN_IMPORT (finale_pgn_import.MAX_TAILLE_OCTETS, 1 Mo, parties
+# quelconques) puisqu'une recette est une seule ligne jusqu'au mat, jamais
+# une base de parties. Valeur de départ : 200 Ko.
+FINALE_DEMO_AJOUT_MAX_OCTETS = 200_000
 
 # Dossier de travail où scripts/generer_demos_syzygy.py (issue #173) écrit
 # les PGN qu'il génère à partir des tables Syzygy — sous DATA_DIR (hors du

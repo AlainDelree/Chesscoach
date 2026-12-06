@@ -590,6 +590,11 @@ function updateFinaleDemoToggleButton() {
   }
   const aideEl = document.getElementById("finale-demo-hasard-aide");
   if (aideEl) aideEl.style.display = griseParHasard ? "" : "none";
+  // Issue #178 : "Ajouter une recette PGN" dépend des mêmes conditions
+  // d'état (jamais pendant une démonstration/répétition en cours) — recalculé
+  // au même point d'entrée que ce bouton plutôt que dans chacun des
+  // nombreux appelants de updateFinaleDemoToggleButton.
+  if (typeof updateFinaleDemoAddButton === "function") updateFinaleDemoAddButton();
 }
 
 // Issue #166, point 2 : menu "Ligne" à côté de "Voir une démonstration" —

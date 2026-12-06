@@ -1,8 +1,10 @@
 # PGN de démonstration de finales (issue #162)
 
-Ce dossier fait partie du dépôt (committé, public) — à la différence du
-reste de `data/` (gitignoré, données personnelles). N'y déposer que des
-lignes d'échecs, jamais de donnée personnelle.
+Ce dossier fait partie du dépôt, mais pas les fichiers `.pgn` qu'il
+contient (issue #178) : comme le reste de `data/`, ils sont gitignorés —
+données locales à la machine d'Alain, jamais committées. Seul ce
+`README.md` reste suivi par git. N'y déposer que des lignes d'échecs,
+jamais de donnée personnelle.
 
 ## Rôle
 
@@ -14,7 +16,47 @@ jouer les deux camps — utile quand Stockfish ne joue pas la technique de
 façon didactique (cas constaté : roi + fou + cavalier contre roi).
 
 Aucun fichier n'est fourni par cette issue : elle ne construit que le
-mécanisme. C'est Alain qui dépose les PGN, finale par finale, plus tard.
+mécanisme. C'est Alain qui dépose les PGN, finale par finale — soit en
+copiant un fichier ici à la main (toujours possible), soit depuis l'écran
+avec le bouton « Ajouter une recette PGN » (issue #178, voir ci-dessous).
+
+## Ajouter une recette depuis l'écran (issue #178)
+
+Bouton « Ajouter une recette PGN », à côté de « Voir une démonstration »
+(groupe « Démonstration », étape 1 du parcours en 5 étapes) : agit sur la
+finale actuellement choisie dans la liste « Finales » (jamais un mat, une
+position posée/importée/tirée au hasard). Ouvre une petite boîte où
+choisir un fichier `.pgn` ou coller le texte directement — la vérification
+serveur réutilise ce module (`finale_demos.py`) et `finale_demo_add.py`
+(légalité de tous les coups, position de départ EXACTEMENT celle de la
+finale choisie, taille maximale `config.FINALE_DEMO_AJOUT_MAX_OCTETS`,
+200 Ko par défaut).
+
+- **Position de départ différente** : plutôt qu'un simple refus (cas d'un
+  fichier à plusieurs parties, voir plus bas), une recette seule dont la
+  position ne correspond pas déclenche une confirmation — remplacer la
+  position de départ de la finale par celle de la recette (mêmes
+  vérifications qu'une position posée : légale, pas de fin de partie
+  immédiate, verdict théorique cohérent avec le camp d'Alain). Les
+  recettes déjà associées à l'ancienne position sont listées avant
+  confirmation (pour qu'Alain sache qu'elles cesseront d'être trouvées) —
+  jamais supprimées.
+- **Avertissement « Noirs en premier »** : si la recette commence par un
+  coup de l'adversaire, un avertissement précède l'enregistrement — la
+  démonstration/répétition guidée cherchent encore la recette depuis la
+  position COURANTE (après le premier coup automatique de l'adversaire),
+  donc ne la trouveront pas tant que ce comportement n'est pas corrigé
+  (issue séparée, hors périmètre de #178).
+- **Nommage** : jamais le nom tel que fourni par Alain — fichier nommé
+  automatiquement `NN_nom_de_la_finale.pgn` (numéro libre suivant, puis le
+  nom de la finale), jamais d'écrasement d'un fichier existant.
+- **Plusieurs parties dans un même fichier** : chacune est vérifiée et
+  enregistrée comme une ligne distincte ; une position différente de celle
+  de la finale, dans ce cas, reste un simple refus (la confirmation de
+  remplacement de position n'est proposée que pour un fichier à une seule
+  partie).
+- **Doublon** : une ligne dont la suite de coups est identique à une ligne
+  déjà enregistrée pour cette position n'est jamais réécrite.
 
 ## Format attendu
 
