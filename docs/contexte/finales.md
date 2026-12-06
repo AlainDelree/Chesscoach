@@ -1,4 +1,114 @@
-# Mode "Travail de finales" (issue #10, étoffé par les issues #13/#28/#29/#35-37/#52/#156/#157/#162/#168)
+# Mode "Travail de finales" (issue #10, étoffé par les issues #13/#28/#29/#35-37/#52/#156/#157/#162/#168/#177)
+
+## Parcours en 5 étapes (issue #177)
+
+Remplace, à l'écran, l'ancien ensemble disparate de boutons/case ("Voir une
+démonstration" / "Répétition guidée" / "Adversaire varié" / "Position au
+hasard" — chacun avec sa propre forme alors qu'ils forment une progression
+d'apprentissage, retour d'Alain après usage) par un sélecteur unique
+(`#finale-etapes-radios`, boutons radio `#finale-etape-radio-1..5`) + un
+bouton unique `#finale-etape-commencer-btn` ("Commencer l'étape"/
+"Recommencer l'étape", `commencerFinaleEtape()`, `finales.js`). **Aucune
+fonction existante réécrite** : ce bouton aiguille vers les fonctions déjà
+là, réutilisées telles quelles — `startFinaleDemo()` (étape 1),
+`startFinaleRepetition()` (étapes 2/3), `restartCurrentFinale()` (étape 4),
+`startFinaleRandomPosition()` (étape 5). Les anciens boutons qu'il
+remplace restent dans le DOM, câblés exactement comme avant (`#finale-
+demo-toggle-btn`/`#finale-repetition-start-btn`/`#finale-random-start-
+btn`/`#finale-restart-btn`), seulement masqués en permanence (classe CSS
+`.finale-etape-legacy-start-btn`, `board.css`) — aucun gestionnaire serveur
+ni code existant supprimé.
+
+**Correspondance avec l'organisation précédente** (groupes "Jouer" /
+"Démonstration" / "Aides", issue #168) :
+
+| Étape | Fonction réutilisée | Ancien emplacement |
+|---|---|---|
+| 1. Démonstration | `startFinaleDemo()` | Bouton "Voir une démonstration", groupe "Démonstration" |
+| 2. Répétition guidée | `startFinaleRepetition()` | Bouton "Répétition guidée", groupe "Démonstration" |
+| 3. Répétition sans filet | `startFinaleRepetition()` + indicateur `sans_filet` | **Nouveau** (construit sur l'étape 2) |
+| 4. Adversaire varié | `restartCurrentFinale()` | "Recommencer cette finale" (groupe "Jouer") + case "Adversaire varié" (groupe "Aides") |
+| 5. Position au hasard | `startFinaleRandomPosition()` | Bouton "Position au hasard", groupe "Jouer" |
+
+Les trois cases d'aide ("Hachures"/"Indice : coup à jouer"/"Montrer le
+coup que j'aurais dû jouer") restent un groupe séparé (`#finale-group-
+aides`), combinable avec toutes les étapes, légendé avec les textes fixes
+d'Alain (voir "Les cases d'aide" ci-dessous). "Adversaire varié" n'est PAS
+une de ces trois aides : la case `#finale-adversaire-varie` reste
+physiquement dans ce même groupe (tests existants, `test_issue170`) mais
+masquée (`#finale-adversaire-varie-label`/`-sub`, `style.display`) hors
+étapes 4/5, où elle seule a un sens. Cochée par défaut dès qu'elle est
+rencontrée pour la première fois sur l'appareil (`_finaleEtapeMaybeDefaultAdversaireVarie`),
+puis mémorisée comme les trois aides (`FINALE_LS_ADVERSAIRE_VARIE`) —
+amendement à la description "décochée par défaut" ci-dessous, qui ne
+décrit plus que le réglage HTML de secours (sans JS).
+
+**Légendes** (textes fixes du programme, `FINALE_ETAPE_LEGENDES`,
+`finales.js` — jamais envoyées au coach/LLM) : affichée en dessous du
+sélecteur, UNE SEULE à la fois (celle de l'étape choisie,
+`_finaleRenderEtapeLegende()`) ; un bouton "?" (`toggleFinaleEtapesAide()`)
+ouvre la liste complète, repliée par défaut.
+
+**Disponibilité** (`_finaleEtapeDisponibilites()`, rappelée à chaque
+nouvelle position connue par `updateFinaleEtapeSelector()`) :
+- Étape 1 : toujours disponible dès qu'une finale/mat/position est chargé
+  (repli Stockfish annoncé sur la ligne d'état si aucun PGN).
+- Étapes 2/3 : exigent au moins une ligne de démonstration VALIDE (même
+  condition que l'ancien bouton "Répétition guidée") — grisées avec
+  l'explication "pas de recette pour cette finale" sinon.
+- Étape 4 : toujours disponible dès qu'une finale/mat/position est chargé.
+- Étape 5 : exactement la condition de l'ancien bouton "Position au
+  hasard" (une finale de la liste "Finales", jamais un mat/une position
+  posée/importée).
+- "Camps inversés" (`#finale-inverser-camps`) : utilisable SEULEMENT à
+  l'étape 4 (la recette/la position au hasard sont écrites pour un seul
+  camp) — grisée avec explication pour les étapes 1/2/3/5
+  (`_finaleUpdateInverserCampsEtape()`), en PLUS des raisons déjà
+  existantes (coup déjà joué, position posée), jamais à leur place.
+- Mémorisation (`localStorage`, `FINALE_LS_ETAPE`, repli silencieux si
+  indisponible) : l'étape choisie est revalidée selon la disponibilité
+  réelle à chaque chargement — repli sur l'étape 4 (toujours disponible)
+  si l'étape mémorisée ne l'est plus pour la finale choisie.
+
+**Étape 3, "Répétition sans filet" — seule logique réellement nouvelle**,
+construite sur la répétition guidée (`on_finale_repetition_move`, app.py) :
+démarrée avec `sans_filet=true` (`_finale_repetition_sans_filet`, lu une
+seule fois au démarrage). Tant que le coup d'Alain suit la recette,
+comportement identique à l'étape 2. Dès qu'il s'en écarte, contrairement à
+l'étape 2 (coup annulé, `finale_repetition_refus`), le coup est ACCEPTÉ :
+compté comme une erreur, la recette est abandonnée côté serveur
+(`_finale_repetition_active = False`), puis la partie continue en
+entraînement ORDINAIRE depuis la position atteinte — l'adversaire répond
+avec `_choisir_coup_adversaire_finale` (Stockfish déterministe ou varié
+selon `adversaire_varie`, transmis par le client dans CE
+`finale_repetition_move`, jamais la ligne PGN). Émis dans un événement
+dédié, `finale_repetition_sans_filet_ecart` (jamais `finale_repetition_move`
+ni `finale_repetition_refus`) : `fen`/`uci` (réponse de l'adversaire),
+`coup_joue_san`/`coup_recette_uci`/`coup_recette_san` (pour le signalement),
+`game_over`/`game_over_info`, `king_restricted_squares`, et un résumé
+(`nb_coups_suivis`/`erreurs`/`aides` — distinct du résumé de fin de ligne
+de l'étape 2, qui a en plus `ligne_san`). Côté client : cases rouges du
+coup de la recette (`finale-sans-filet-recette-from/-to`, mêmes
+`::before` que "Montrer le coup que j'aurais dû jouer" mais classes
+dédiées), bandeau d'avertissement (voir plus bas) ou bandeau de fin de
+partie si `game_over`, résumé affiché à l'ABANDON (pas seulement en fin de
+ligne). Aucun appel au LLM/au coach, ni à `_evaluer_coup_hors_recette_finale`
+(nuance réservée à l'étape 2) — voir `test_issue177.py`.
+
+**Message du coup annulé, étape 2** (`finale_repetition_refus`, point 6 de
+l'issue — "le message actuel est trop discret", retour d'Alain) : en plus
+de la ligne de statut discrète (`#finale-status`, inchangée), un bandeau
+nettement plus visible réutilise `#game-over-banner` (déjà réservé pour le
+mode finale, voir `GAME_OVER_BANNER_RESERVE_MODES`, `board.js`) — nouvelle
+catégorie `.game-over-banner--avertissement` (orange, `board.css`), icône
+"⚠", texte "Ce n'est pas le coup de la recette — votre coup a été annulé."
++ l'explication déjà calculée. Reste affiché jusqu'au coup suivant
+(`hideGameOverBanner()`, appelée depuis `onFinaleBoardClick`) plutôt que de
+disparaître seul. En plus du bandeau, les cases départ/arrivée du coup
+annulé sont mises en évidence quelques secondes (`.finale-refus-from/-to`,
+orange, retirées par `setTimeout` — `_finaleHighlightRefusBriefly()` —
+jamais une animation CSS clignotante), pour que le retour de la pièce à sa
+case de départ (déjà effectué par `_finaleApplyRevert`) soit compris.
 
 ## Organisation de l'écran (issue #168, finitions #172)
 
@@ -484,6 +594,11 @@ démarrage de partie) reste inchangé.
 
 ## Répétition guidée (issue #171)
 
+Étape 2 du parcours en 5 étapes (issue #177, voir en tête de ce fichier) —
+l'étape 3, "Répétition sans filet", y est construite directement dessus
+(même démarrage/mêmes données, seul le traitement d'un coup hors recette
+diffère) et documentée dans cette même section plus haut, pas ici.
+
 Entraînement interactif qui rejoue une ligne de démonstration (voir
 "Source des coups de la démonstration"/"Choix de la ligne" ci-dessus,
 `finale_demos.py` RÉUTILISÉ TEL QUEL) en exigeant à chaque tour d'Alain
@@ -905,8 +1020,10 @@ au chargement — indépendantes et combinables :
   même case "Montrer le coup que j'aurais dû jouer", mêmes remises à zéro
   (`_finaleClearHintEtCoupDu`/`_finaleResetMoveAnalysis`) sur "Reprendre mon
   coup"/"Recommencer"/abandon/changement de finale/case décochée.
-- **Adversaire varié** (`#finale-adversaire-varie`, décochée par défaut,
-  issue #170) : hors démonstration, l'adversaire automatique (normalement
+- **Adversaire varié** (`#finale-adversaire-varie`, issue #170 ; cochée par
+  défaut à sa première rencontre depuis l'issue #177 — voir "Parcours en 5
+  étapes" en tête de ce fichier, qui masque aussi cette case hors étapes
+  4/5) : hors démonstration, l'adversaire automatique (normalement
   déterministe, `EngineManager.get_move_finales`) tire au hasard parmi ses
   coups qui conservent son résultat théorique, au lieu de toujours répondre
   le même coup — pour qu'Alain s'entraîne aussi aux défenses qu'un

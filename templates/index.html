@@ -2212,6 +2212,49 @@
                pendant/après une finale déjà chargée (recommencer, démo,
                statut) — pas besoin d'y accéder pour démarrer. -->
           <div id="finale-extra-controls">
+            <!-- Groupe "Étapes" (issue #177) : remplace l'ensemble disparate
+                 de boutons/cases qui suivait ("Voir une démonstration" /
+                 "Répétition guidée" / "Adversaire varié" / "Position au
+                 hasard") par un parcours en 5 étapes à choisir — boutons
+                 radio numérotés, SANS explication entre parenthèses (elle
+                 n'est donnée qu'une fois, par la légende affichée juste en
+                 dessous pour la SEULE étape choisie, _finaleRenderEtapeLegende(),
+                 finales.js) — suivi d'un bouton unique "Commencer l'étape"/
+                 "Recommencer l'étape" (commencerFinaleEtape()) qui aiguille
+                 vers les fonctions déjà existantes, réutilisées TELLES
+                 QUELLES : startFinaleDemo (étape 1), startFinaleRepetition
+                 (étapes 2/3 — un indicateur interne, jamais un paramètre,
+                 pour ne pas changer la signature à zéro argument testée par
+                 test_issue171_finale_repetition_guidee.py), restartCurrentFinale
+                 (étape 4), startFinaleRandomPosition (étape 5). Bouton "?"
+                 (toggleFinaleEtapesAide()) : liste complète des 5 légendes,
+                 repliée par défaut. Disponibilité par étape (recette PGN
+                 pour 2/3, position de bibliothèque pour 5) et grisage de
+                 "Camps inversés" hors étape 4 : updateFinaleEtapeSelector(),
+                 appelée à chaque nouvelle position connue. Les boutons/cases
+                 remplacés ci-dessous restent dans le DOM, câblés tels quels
+                 (aucun gestionnaire serveur ni code existant supprimé — voir
+                 docs/contexte/finales.md) mais masqués visuellement en
+                 permanence (classe .finale-etape-legacy-start-btn,
+                 board.css) : "Commencer l'étape" les invoque directement. -->
+            <div class="finale-group" id="finale-group-etapes">
+              <div class="finale-group-label">
+                Étape d'entraînement
+                <button type="button" id="finale-etapes-aide-btn" class="finale-etapes-aide-btn" onclick="toggleFinaleEtapesAide()" title="Voir les 5 légendes">?</button>
+              </div>
+              <div id="finale-etapes-radios" class="finale-etapes-radios" role="radiogroup" aria-label="Étape d'entraînement">
+                <label class="finale-etape-radio"><input type="radio" name="finale-etape" id="finale-etape-radio-1" value="1" onchange="onFinaleEtapeChange()"> 1. Démonstration</label>
+                <label class="finale-etape-radio"><input type="radio" name="finale-etape" id="finale-etape-radio-2" value="2" onchange="onFinaleEtapeChange()"> 2. Répétition guidée</label>
+                <label class="finale-etape-radio"><input type="radio" name="finale-etape" id="finale-etape-radio-3" value="3" onchange="onFinaleEtapeChange()"> 3. Répétition sans filet</label>
+                <label class="finale-etape-radio"><input type="radio" name="finale-etape" id="finale-etape-radio-4" value="4" onchange="onFinaleEtapeChange()" checked> 4. Adversaire varié</label>
+                <label class="finale-etape-radio"><input type="radio" name="finale-etape" id="finale-etape-radio-5" value="5" onchange="onFinaleEtapeChange()"> 5. Position au hasard</label>
+              </div>
+              <div id="finale-etape-indispo-aide" style="display:none; font-size:0.78rem; color:var(--cc-text-muted); margin-top:2px;"></div>
+              <div id="finale-etape-legende" class="finale-etape-legende"></div>
+              <div id="finale-etapes-aide-liste" class="finale-etapes-aide-liste" style="display:none;"></div>
+              <button type="button" id="finale-etape-commencer-btn" class="finale-etape-commencer-btn" onclick="commencerFinaleEtape()" disabled>Commencer l'étape</button>
+            </div>
+
             <!-- Groupe "Jouer" (suite) : actions sur la finale déjà chargée —
                  "Reprendre mon coup"/"Abandonner"/"Demander l'avis du coach"
                  restent dans la barre partagée "Contrôles du mode actif"
@@ -2219,7 +2262,7 @@
                  à tous les modes de partie — jamais dupliqués ici). -->
             <div class="finale-group" id="finale-group-jouer">
               <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
-                <button type="button" id="finale-restart-btn" onclick="restartCurrentFinale()">Recommencer cette finale</button>
+                <button type="button" id="finale-restart-btn" class="finale-etape-legacy-start-btn" onclick="restartCurrentFinale()">Recommencer cette finale</button>
                 <!-- "Reculer d'un coup complet" (issue #167) : généralise
                      "Reprendre mon coup" (bouton partagé, barre "Contrôles du
                      mode actif") — répétable, revient avant le dernier coup
@@ -2249,7 +2292,7 @@
                      static/finale_hasard.js). Lance ensuite la position
                      EXACTEMENT comme le mode "Poser une position" (même
                      événement finale_start_position). -->
-                <button type="button" id="finale-random-start-btn" onclick="startFinaleRandomPosition()" disabled>Position au hasard</button>
+                <button type="button" id="finale-random-start-btn" class="finale-etape-legacy-start-btn" onclick="startFinaleRandomPosition()" disabled>Position au hasard</button>
               </div>
               <div id="finale-random-aide" style="display:none; font-size:0.78rem; color:var(--cc-text-muted); margin-top:2px;"></div>
               <!-- "Enregistrer dans une liste" (issue #164, point 6) :
@@ -2283,7 +2326,7 @@
             <div class="finale-group" id="finale-group-demo">
               <div class="finale-group-label">Démonstration</div>
               <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
-                <button type="button" id="finale-demo-toggle-btn" onclick="toggleFinaleDemo()">Voir une démonstration</button>
+                <button type="button" id="finale-demo-toggle-btn" class="finale-etape-legacy-start-btn" onclick="toggleFinaleDemo()">Voir une démonstration</button>
                 <!-- "Coup précédent" (issue #162) : juste avant "Coup suivant",
                      même mécanique d'affichage (masqué hors démonstration,
                      voir updateFinaleDemoPrevButton/finales.js). -->
@@ -2305,7 +2348,7 @@
                    est écrite pour un seul camp) — voir
                    updateFinaleRepetitionButton(), finales.js. -->
               <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-top:6px;">
-                <button type="button" id="finale-repetition-start-btn" onclick="startFinaleRepetition()" style="display:none;">Répétition guidée</button>
+                <button type="button" id="finale-repetition-start-btn" class="finale-etape-legacy-start-btn" onclick="startFinaleRepetition()" style="display:none;">Répétition guidée</button>
                 <button type="button" id="finale-repetition-quit-btn" onclick="finaleRepetitionQuit(false)" style="display:none;">Quitter la répétition</button>
                 <button type="button" id="finale-repetition-show-move-btn" onclick="finaleRepetitionShowRecetteMove()" style="display:none;">Montrer le coup de la recette</button>
               </div>
@@ -2440,15 +2483,24 @@
               <div class="finale-group-label">Aides</div>
               <div id="finale-aide-controls">
                 <label><input type="checkbox" id="finale-afficher-hachures" checked onchange="onFinaleHachuresChange()"> Hachures</label>
+                <!-- Issue #177, point 5 : légendes courtes, texte fixe du
+                     programme — jamais envoyées au coach/LLM. -->
+                <div style="font-size:0.78rem; color:var(--cc-text-muted); margin:-0.2rem 0 0.3rem 1.6rem;">Hachure en rouge les cases où le roi adverse ne peut pas aller.</div>
                 <label><input type="checkbox" id="finale-afficher-indice" onchange="onFinaleIndiceChange()"> Indice : coup à jouer</label>
+                <div style="font-size:0.78rem; color:var(--cc-text-muted); margin:-0.2rem 0 0.3rem 1.6rem;">Montre le coup à jouer.</div>
                 <!-- Issue #171, point 5 : grisée pendant la répétition
                      guidée (comparerait au coup Stockfish, pas à la
                      recette) — voir updateFinaleRepetitionControlsVisibility(),
                      finales.js. -->
                 <div id="finale-repetition-indice-aide" style="display:none; font-size:0.78rem; color:var(--cc-text-muted); margin:-0.2rem 0 0.3rem 1.6rem;">Indisponible pendant la répétition guidée (comparerait à Stockfish, pas à la recette).</div>
                 <label><input type="checkbox" id="finale-afficher-coup-du" onchange="onFinaleCoupDuChange()"> Montrer le coup que j'aurais dû jouer</label>
-                <label><input type="checkbox" id="finale-adversaire-varie" onchange="onFinaleAdversaireVarieChange()"> Adversaire varié</label>
-                <div style="font-size:0.78rem; color:var(--cc-text-muted); margin:-0.2rem 0 0.3rem 1.6rem;">l'adversaire varie ses défenses</div>
+                <div style="font-size:0.78rem; color:var(--cc-text-muted); margin:-0.2rem 0 0.3rem 1.6rem;">Après un mauvais coup, affiche en rouge le coup qu'il fallait jouer.</div>
+                <!-- Issue #177, point 3 : cette case n'a de sens qu'aux
+                     étapes 4/5 (masquée sinon par updateFinaleEtapeSelector(),
+                     finales.js, via ces deux ids — jamais retirée du groupe
+                     "Aides" pour autant, voir test_issue170). -->
+                <label id="finale-adversaire-varie-label"><input type="checkbox" id="finale-adversaire-varie" onchange="onFinaleAdversaireVarieChange()"> Adversaire varié</label>
+                <div id="finale-adversaire-varie-sub" style="font-size:0.78rem; color:var(--cc-text-muted); margin:-0.2rem 0 0.3rem 1.6rem;">l'adversaire varie ses défenses</div>
               </div>
             </div>
 

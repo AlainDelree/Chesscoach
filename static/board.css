@@ -315,6 +315,32 @@
 .square.finale-missed-best-from::before { background: rgba(229, 57, 53, 0.85); }
 .square.finale-missed-best-to::before   { background: rgba(183, 28, 28, 0.85); }
 
+/* Coup annulé en répétition guidée, étape 2 (issue #177, point 6) : mise en
+   évidence BRÈVE (quelques secondes, retirée en JS, _finaleHighlightRefusBriefly
+   dans finales.js — pas une animation clignotante) des cases départ/arrivée
+   du coup qui vient d'être repris, pour que le retour de la pièce à sa case
+   de départ soit compris. Orange, distinct des autres couleurs déjà prises
+   (jaune du dernier coup, bleu de l'indice, rouge du coup manqué). */
+.square.finale-refus-from { background: #ffb74d !important; }
+.square.finale-refus-to   { background: #fb8c00 !important; }
+
+/* Coup de la recette abandonnée, étape 3 "Répétition sans filet" (issue
+   #177, point 4) : mêmes cases rouges par-dessus les hachures que "Montrer
+   le coup que j'aurais dû jouer" ci-dessus (même ::before à z-index 6),
+   classes dédiées pour rester indépendantes de la case "Montrer le coup que
+   j'aurais dû jouer" (finaleCoupDuEnabled()) — toujours affichées, pas une
+   aide combinable. */
+.square.finale-sans-filet-recette-from::before,
+.square.finale-sans-filet-recette-to::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 6;
+}
+.square.finale-sans-filet-recette-from::before { background: rgba(229, 57, 53, 0.85); }
+.square.finale-sans-filet-recette-to::before   { background: rgba(183, 28, 28, 0.85); }
+
 /* ── Partie libre ── */
 #board.free-play-active .square { cursor: pointer; }
 
@@ -404,6 +430,12 @@
 .game-over-banner--defaite  { background: #f8d7da; color: #7a1220; border-color: #f44336; }
 .game-over-banner--nulle    { background: #e3edf7; color: #1a2a3a; border-color: #a0b8d0; }
 .game-over-banner--mat      { background: #fff3cd; color: #7a5c00; border-color: #ffc107; }
+/* Bandeau d'avertissement (issue #177, point 6) : coup annulé en répétition
+   guidée (étape 2) ou écart signalé en répétition sans filet (étape 3) —
+   réutilise #game-over-banner (déjà réservé pour le mode finale), une
+   couleur orange distincte des quatre catégories de résultat ci-dessus pour
+   ne jamais laisser croire à une fin de partie. */
+.game-over-banner--avertissement { background: #ffe0b2; color: #7a3b00; border-color: #fb8c00; }
 
 /* Bouton "Analyser cette partie" de la bannière (issue #41, point 4) —
    poids/taille de police normaux pour se distinguer du message de résultat
@@ -1124,6 +1156,67 @@
   color: var(--cc-text-muted);
   margin: 2px 0 0 26px;
 }
+
+/* ── Sélecteur d'étapes du mode finale (issue #177) ────────────────────────
+   Remplace l'ancien ensemble disparate de boutons/case ("Voir une
+   démonstration" / "Répétition guidée" / "Adversaire varié" / "Position au
+   hasard", masqués ci-dessous) par un choix d'une étape parmi 5, bien
+   visible et lisible dès ~360px (empilement en colonne, cibles de clic
+   confortables, même esprit que #finale-aide-controls ci-dessus). */
+.finale-etapes-radios {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-bottom: 4px;
+}
+.finale-etape-radio {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 2px;
+  font-size: 0.92rem;
+  font-weight: 600;
+  min-height: 32px;
+}
+.finale-etape-radio input[type="radio"] {
+  width: 19px;
+  height: 19px;
+  flex-shrink: 0;
+}
+.finale-etape-radio-disabled { color: var(--cc-text-muted); font-weight: 400; }
+.finale-etapes-aide-btn {
+  margin-left: 8px;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border-radius: 50%;
+  font-size: 0.8rem;
+  line-height: 1;
+}
+.finale-etape-legende {
+  font-size: 0.86rem;
+  color: var(--cc-text-muted);
+  margin: 2px 0 8px;
+}
+.finale-etapes-aide-liste {
+  font-size: 0.82rem;
+  color: var(--cc-text-muted);
+  margin: -2px 0 8px;
+  padding: 8px;
+  border: 1px solid var(--cc-border, #555);
+  border-radius: var(--cc-radius-md);
+}
+.finale-etapes-aide-liste p { margin: 0 0 6px; }
+.finale-etapes-aide-liste p:last-child { margin-bottom: 0; }
+.finale-etape-commencer-btn { font-weight: 700; }
+/* Boutons/case remplacés par le sélecteur ci-dessus (issue #177, point 2) —
+   gestionnaires/identifiants INCHANGÉS (réutilisés par commencerFinaleEtape(),
+   finales.js), seulement masqués à l'écran en permanence : contrairement à
+   un simple style="display:none" posé dans le gabarit, ce !important reste
+   vrai même quand leur propre logique d'affichage (updateFinaleDemoToggleButton()/
+   updateFinaleRepetitionButton()/updateFinaleRandomButton(), toutes
+   inchangées) repasserait leur display à "" ou "flex". */
+.finale-etape-legacy-start-btn { display: none !important; }
 
 /* ── Nettoyage de l'écran en mode finale (issue #172, points 6/7/8) ────────
    Classe unique "finale-mode-active" (posée par setActiveMode(), controls.js

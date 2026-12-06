@@ -234,6 +234,52 @@ let finaleCurrentInversee = false;
 // façon, mais arrivant un instant après sur une réponse réseau distincte).
 let _finaleRepetitionSuppressNextRevertComment = false;
 
+// ── Issue #177 : parcours d'entraînement en 5 étapes ────────────────────────
+// Un seul sélecteur (boutons radio #finale-etape-radio-1..5) remplace
+// l'ancien ensemble disparate de boutons/case ("Voir une démonstration" /
+// "Répétition guidée" / "Adversaire varié" / "Position au hasard") —
+// finaleEtapeChoisie (1..5) est l'étape actuellement sélectionnée dans ce
+// menu, mémorisée entre sessions (FINALE_LS_ETAPE) et revalidée à chaque
+// nouvelle position connue par updateFinaleEtapeSelector() (repli sur
+// l'étape 4, toujours disponible, si l'étape mémorisée/choisie ne l'est
+// plus pour la finale/position actuelle — point 8 de l'issue).
+let finaleEtapeChoisie = 4;
+// Étape 3 ("Répétition sans filet") : simple variante de la répétition
+// guidée (étape 2), déclenchée en interne par commencerFinaleEtape() via cet
+// indicateur — JAMAIS un paramètre de startFinaleRepetition() elle-même, dont
+// la signature à zéro argument est réutilisée telle quelle (voir
+// test_issue171_finale_repetition_guidee.py, "function startFinaleRepetition()").
+// finaleRepetitionSansFilet reste vrai pendant toute la durée d'une
+// répétition "sans filet" en cours (distingue l'étape 2 de l'étape 3 pour
+// _finaleEtapeEnCours ci-dessous), jusqu'au prochain démarrage/arrêt.
+let _finaleRepetitionSansFiletDemande = false;
+let finaleRepetitionSansFilet = false;
+// Coup de la recette abandonnée (étape 3) — cases rouges + notation
+// affichées par renderFinaleBoard tant qu'aucun autre coup n'a été joué
+// depuis, voir socket.on("finale_repetition_sans_filet_ecart").
+let finaleSansFiletRecetteUci = null;
+
+const FINALE_LS_ETAPE = "chesscoach_finale_etape";
+
+// Libellés courts (radios) et légendes complètes (textes fixes du
+// programme, issue #177 point 2/3 — jamais envoyés au coach/LLM) des 5
+// étapes. Une seule source pour le sélecteur ET le bouton "?" (liste
+// complète), jamais dupliqués dans le gabarit HTML.
+const FINALE_ETAPE_LIBELLES = {
+  1: "1. Démonstration",
+  2: "2. Répétition guidée",
+  3: "3. Répétition sans filet",
+  4: "4. Adversaire varié",
+  5: "5. Position au hasard",
+};
+const FINALE_ETAPE_LEGENDES = {
+  1: "Regardez la recette. Avancez et reculez coup par coup avec « Coup suivant » et « Coup précédent » ; les commentaires expliquent chaque coup.",
+  2: "Rejouez la recette : l'adversaire suit le fichier PGN. Si votre coup n'est pas celui de la recette, il est annulé et le programme vous explique pourquoi.",
+  3: "Rejouez la recette sans correction automatique : l'adversaire suit le fichier PGN tant que vous le suivez. Si vous vous écartez, l'écart est signalé, la recette est abandonnée et vous continuez contre l'adversaire.",
+  4: "Appliquez la technique contre un adversaire qui change de défense d'une partie à l'autre. Il n'y a plus de recette à suivre : si votre coup est mauvais, le bon coup s'affiche en rouge.",
+  5: "Même exercice, mais les pièces sont placées au hasard sur l'échiquier : retrouvez la technique à partir de n'importe quelle position.",
+};
+
 const FINALE_LS_HACHURES = "chesscoach_finale_hachures";
 const FINALE_LS_INDICE   = "chesscoach_finale_indice";
 const FINALE_LS_COUP_DU  = "chesscoach_finale_coup_du";
@@ -332,6 +378,8 @@ function _finaleClearHintEtCoupDu() {
   finaleMissedBestSan = null;
   finaleMissedBestVerdict = null;
   finaleVarianteAdversaire = null;
+  // Issue #177, étape 3 : cases rouges du coup de la recette abandonnée.
+  finaleSansFiletRecetteUci = null;
 }
 
 // Issue #160 : remet à zéro la trace permanente de l'historique
@@ -390,6 +438,13 @@ document.addEventListener("DOMContentLoaded", () => {
   const adversaireVarieCb = document.getElementById("finale-adversaire-varie");
   if (adversaireVarieCb) adversaireVarieCb.checked = _finaleAideStorageGet(FINALE_LS_ADVERSAIRE_VARIE, false);
   applyFinaleHachuresClass();
+  // Issue #177, point 8 : étape mémorisée (repli étape 4 — toujours
+  // disponible — si jamais mémorisée ou invalide) ; updateFinaleEtapeSelector()
+  // la revalide tout de suite après selon la disponibilité réelle (aucune
+  // finale chargée à ce stade : tout sauf rien n'est disponible, sans
+  // conséquence tant qu'aucune finale n'a été choisie).
+  finaleEtapeChoisie = _finaleEtapeStorageGet();
+  updateFinaleEtapeSelector();
 });
 
 function finaleCommenterChaqueCoup() {
@@ -618,7 +673,10 @@ function onFinaleDemoLigneChange() {
 // joué au moins un coup, pour ne pas laisser croire qu'elle agit en direct ;
 // réactivée au chargement (sélection ou "Recommencer cette finale", tous
 // deux via loadSelectedFinale).
+let _finaleInverserCampsCoupJoue = false;
+
 function setFinaleInverserCampsDisabled(disabled) {
+  _finaleInverserCampsCoupJoue = disabled;
   const cb = document.getElementById("finale-inverser-camps");
   if (cb) cb.disabled = disabled;
   // Issue #168, point 5 : efface l'aide visible posée par socket.on(
@@ -629,6 +687,231 @@ function setFinaleInverserCampsDisabled(disabled) {
     const aideEl = document.getElementById("finale-inverser-camps-aide");
     if (aideEl) aideEl.style.display = "none";
   }
+  // Issue #177, point 4 : en plus de cette raison (coup déjà joué), "Camps
+  // inversés" n'est de toute façon utilisable qu'à l'étape 4 — recalculé
+  // par-dessus, jamais à la place (voir _finaleUpdateInverserCampsEtape).
+  _finaleUpdateInverserCampsEtape();
+}
+
+// Issue #177, point 4 : grise "Camps inversés" pour toute étape autre que
+// la 4 (adversaire varié), avec une explication — SEULEMENT quand aucune
+// autre raison (coup déjà joué, position posée) n'est déjà en vigueur :
+// celles-ci gardent leur propre message, plus spécifique, posé ailleurs
+// (ci-dessus/socket.on("finale_started")) et jamais écrasé ici. Rappelée à
+// chaque changement d'étape (onFinaleEtapeChange) et chaque nouvelle
+// position connue (updateFinaleEtapeSelector).
+function _finaleUpdateInverserCampsEtape() {
+  const cb = document.getElementById("finale-inverser-camps");
+  if (!cb) return;
+  const autreRaisonActive = _finaleInverserCampsCoupJoue || finaleCurrentIsPose;
+  const etapeInterdit = finaleEtapeChoisie !== 4;
+  cb.disabled = autreRaisonActive || etapeInterdit;
+  if (autreRaisonActive) return;
+  const aideEl = document.getElementById("finale-inverser-camps-aide");
+  if (!aideEl) return;
+  if (etapeInterdit) {
+    aideEl.textContent = "Camps inversés n'est utilisable qu'à l'étape 4 (adversaire varié).";
+    aideEl.style.display = "";
+  } else {
+    aideEl.textContent = "";
+    aideEl.style.display = "none";
+  }
+}
+
+// ── Issue #177 : sélecteur d'étapes ──────────────────────────────────────
+
+function _finaleEtapeStorageGet() {
+  try {
+    const v = window.localStorage ? localStorage.getItem(FINALE_LS_ETAPE) : null;
+    const n = v === null ? 4 : parseInt(v, 10);
+    return (n >= 1 && n <= 5) ? n : 4;
+  } catch (e) {
+    return 4; // repli silencieux (issue #177, point 8) — jamais d'erreur.
+  }
+}
+
+function _finaleEtapeStorageSet(n) {
+  try {
+    if (window.localStorage) localStorage.setItem(FINALE_LS_ETAPE, String(n));
+  } catch (e) { /* repli silencieux, voir _finaleEtapeStorageGet */ }
+}
+
+// Disponibilité de chacune des 5 étapes pour la finale/position
+// ACTUELLEMENT chargée (point 4 de l'issue) :
+//   1 — toujours disponible dès qu'une finale/mat/position est chargé (même
+//       sans PGN : repli Stockfish de la démonstration, déjà annoncé comme
+//       tel sur la ligne d'état).
+//   2/3 — exigent au moins une ligne de démonstration VALIDE (même liste
+//       que le menu "Ligne"/le bouton "Répétition guidée" existant).
+//   4 — toujours disponible dès qu'une finale/mat/position est chargé.
+//   5 — exactement la même condition que le bouton "Position au hasard"
+//       existant (#finale-random-start-btn, updateFinaleRandomButton) :
+//       une finale de la liste "Finales" (jamais un mat/une position
+//       posée/importée).
+function _finaleEtapeDisponibilites() {
+  const hasValidLine = finaleDemoLignes.some((l) => l.valide);
+  const randomBtn = document.getElementById("finale-random-start-btn");
+  const etape5Dispo = finaleActive && !!(randomBtn && !randomBtn.disabled);
+  const raisonRecette = "pas de recette pour cette finale";
+  return {
+    1: { dispo: finaleActive, raison: null },
+    2: { dispo: finaleActive && hasValidLine, raison: raisonRecette },
+    3: { dispo: finaleActive && hasValidLine, raison: raisonRecette },
+    4: { dispo: finaleActive, raison: null },
+    5: { dispo: etape5Dispo, raison: "indisponible pour un mat, une position posée ou importée" },
+  };
+}
+
+function _finaleRenderEtapeLegende() {
+  const el = document.getElementById("finale-etape-legende");
+  if (el) el.textContent = FINALE_ETAPE_LEGENDES[finaleEtapeChoisie] || "";
+}
+
+// Explication visible (point 4 de l'issue, "pas de recette pour cette
+// finale") pour les étapes actuellement grisées — jamais pour l'étape
+// choisie elle-même (déjà repliée sur une étape disponible avant cet appel,
+// voir updateFinaleEtapeSelector).
+function _finaleRenderEtapeIndispoAide(dispo) {
+  const el = document.getElementById("finale-etape-indispo-aide");
+  if (!el) return;
+  const messages = [];
+  if (!dispo[2].dispo) messages.push(`Étapes 2 et 3 : ${dispo[2].raison}.`);
+  if (!dispo[5].dispo) messages.push(`Étape 5 : ${dispo[5].raison}.`);
+  el.textContent = messages.join(" ");
+  el.style.display = messages.length ? "" : "none";
+}
+
+// "en cours" (point 2 de l'issue, bascule "Commencer l'étape"/"Recommencer
+// l'étape") : reflète l'état RÉEL de la partie, jamais finaleEtapeChoisie
+// seul — choisir une étape dans le sélecteur ne lance rien tant que le
+// bouton n'a pas été cliqué.
+function _finaleEtapeEnCours(n) {
+  if (!finaleActive) return false;
+  if (n === 1) return finaleDemoActive;
+  if (n === 2) return finaleRepetitionActive && !finaleRepetitionSansFilet;
+  if (n === 3) return finaleRepetitionActive && finaleRepetitionSansFilet;
+  if (n === 4) return !finaleDemoActive && !finaleRepetitionActive && !finaleCurrentIsHasard;
+  if (n === 5) return !finaleDemoActive && !finaleRepetitionActive && finaleCurrentIsHasard;
+  return false;
+}
+
+function _finaleUpdateCommencerEtapeButton() {
+  const btn = document.getElementById("finale-etape-commencer-btn");
+  if (!btn) return;
+  btn.textContent = _finaleEtapeEnCours(finaleEtapeChoisie) ? "Recommencer l'étape" : "Commencer l'étape";
+  btn.disabled = !finaleActive || finaleWaiting;
+}
+
+// "Adversaire varié" cochée par défaut à l'étape 4/5 (point 3 de l'issue) :
+// seulement la PREMIÈRE fois que cette case est rencontrée sur cet appareil
+// (aucune préférence jamais enregistrée, test_issue170 : la case elle-même
+// reste décochée dans le gabarit HTML) — ensuite, le choix d'Alain est
+// mémorisé comme pour les trois aides.
+function _finaleEtapeMaybeDefaultAdversaireVarie() {
+  try {
+    if (window.localStorage && localStorage.getItem(FINALE_LS_ADVERSAIRE_VARIE) === null) {
+      const cb = document.getElementById("finale-adversaire-varie");
+      if (cb && !cb.checked) {
+        cb.checked = true;
+        _finaleAideStorageSet(FINALE_LS_ADVERSAIRE_VARIE, true);
+      }
+    }
+  } catch (e) { /* repli silencieux, voir _finaleAideStorageGet/Set */ }
+}
+
+// Point central de rafraîchissement du sélecteur (point 2/4/8 de l'issue) :
+// rappelé à chaque nouvelle position connue (finale_started/
+// finale_demo_started/finale_repetition_started) ET à chaque changement
+// d'étape (onFinaleEtapeChange) — jamais deux endroits qui décident
+// séparément de la disponibilité/du libellé du bouton pour la même étape.
+function updateFinaleEtapeSelector() {
+  const dispo = _finaleEtapeDisponibilites();
+  // Repli sur l'étape 4 (point 8) si l'étape mémorisée/choisie n'est plus
+  // disponible pour la position actuelle.
+  if (!dispo[finaleEtapeChoisie] || !dispo[finaleEtapeChoisie].dispo) {
+    finaleEtapeChoisie = 4;
+  }
+  for (let n = 1; n <= 5; n++) {
+    const radio = document.getElementById(`finale-etape-radio-${n}`);
+    if (!radio) continue;
+    radio.disabled = !dispo[n].dispo;
+    radio.checked = (n === finaleEtapeChoisie);
+    const label = radio.closest("label");
+    if (label) label.classList.toggle("finale-etape-radio-disabled", !dispo[n].dispo);
+  }
+  // Issue #177, point 3 : "Adversaire varié" n'a de sens qu'aux étapes 4/5
+  // (ordinaire/position au hasard) — masquée sinon, jamais retirée du
+  // groupe "Aides" (voir test_issue170).
+  const etape4ou5 = (finaleEtapeChoisie === 4 || finaleEtapeChoisie === 5);
+  const advLabel = document.getElementById("finale-adversaire-varie-label");
+  const advSub   = document.getElementById("finale-adversaire-varie-sub");
+  if (advLabel) advLabel.style.display = etape4ou5 ? "" : "none";
+  if (advSub)   advSub.style.display   = etape4ou5 ? "" : "none";
+  if (etape4ou5) _finaleEtapeMaybeDefaultAdversaireVarie();
+  _finaleUpdateInverserCampsEtape();
+  _finaleRenderEtapeLegende();
+  _finaleRenderEtapeIndispoAide(dispo);
+  _finaleUpdateCommencerEtapeButton();
+}
+
+function onFinaleEtapeChange() {
+  const checked = document.querySelector('input[name="finale-etape"]:checked');
+  const n = checked ? parseInt(checked.value, 10) : NaN;
+  if (!n || n < 1 || n > 5) return;
+  finaleEtapeChoisie = n;
+  _finaleEtapeStorageSet(n);
+  updateFinaleEtapeSelector();
+}
+
+// Bouton unique "Commencer l'étape"/"Recommencer l'étape" (point 2 de
+// l'issue) : aiguille vers les fonctions EXISTANTES, réutilisées telles
+// quelles — aucune nouvelle logique de jeu ici. Chacune gère déjà elle-même
+// la transition depuis n'importe quel autre état (démonstration/répétition
+// en cours), comme avant cette issue (ex. "Recommencer cette finale" déjà
+// utilisable pendant une démonstration).
+function commencerFinaleEtape() {
+  const statusEl = document.getElementById("finale-status");
+  if (!finaleActive) {
+    if (statusEl) statusEl.textContent = "Choisissez d'abord une finale ou un mat dans la liste.";
+    return;
+  }
+  if (finaleEtapeChoisie === 1) {
+    startFinaleDemo();
+  } else if (finaleEtapeChoisie === 2) {
+    startFinaleRepetition();
+  } else if (finaleEtapeChoisie === 3) {
+    _finaleRepetitionSansFiletDemande = true;
+    startFinaleRepetition();
+  } else if (finaleEtapeChoisie === 4) {
+    restartCurrentFinale();
+  } else if (finaleEtapeChoisie === 5) {
+    startFinaleRandomPosition();
+  }
+}
+
+// Bouton "?" (point 2 de l'issue) : liste complète des 5 légendes, repliée
+// par défaut — construite une seule fois à partir de FINALE_ETAPE_LIBELLES/
+// LEGENDES ci-dessus (jamais dupliquées dans le gabarit HTML).
+function _finaleRenderEtapesAideListe() {
+  const el = document.getElementById("finale-etapes-aide-liste");
+  if (!el || el.dataset.rendered) return;
+  for (let n = 1; n <= 5; n++) {
+    const p = document.createElement("p");
+    const strong = document.createElement("strong");
+    strong.textContent = FINALE_ETAPE_LIBELLES[n] + " — ";
+    p.appendChild(strong);
+    p.appendChild(document.createTextNode(FINALE_ETAPE_LEGENDES[n]));
+    el.appendChild(p);
+  }
+  el.dataset.rendered = "1";
+}
+
+function toggleFinaleEtapesAide() {
+  const el = document.getElementById("finale-etapes-aide-liste");
+  if (!el) return;
+  _finaleRenderEtapesAideListe();
+  const ouvert = el.style.display !== "none" && el.style.display !== "";
+  el.style.display = ouvert ? "none" : "block";
 }
 
 // ── Issue #167 : généralise "Reprendre mon coup" (un seul niveau,
@@ -1124,7 +1407,63 @@ function renderFinaleBoard(lastFrom, lastTo) {
     if (mFrom) mFrom.classList.add("finale-missed-best-from");
     if (mTo)   mTo.classList.add("finale-missed-best-to");
   }
+  // Issue #177, étape 3 ("Répétition sans filet") : coup de la recette
+  // abandonnée, en rouge avec sa notation (texte déjà posé ailleurs, sur le
+  // bandeau d'avertissement) — jusqu'au prochain coup (finaleSansFiletRecetteUci
+  // remis à null par onFinaleBoardClick/_finaleClearHintEtCoupDu), toujours
+  // affiché indépendamment des cases d'aide (pas une "aide" combinable,
+  // juste le signalement de l'écart).
+  if (finaleSansFiletRecetteUci && finaleSansFiletRecetteUci.length >= 4) {
+    const sFrom = document.getElementById(`sq-${freeAlgebraicToSquareId(finaleSansFiletRecetteUci.slice(0, 2))}`);
+    const sTo   = document.getElementById(`sq-${freeAlgebraicToSquareId(finaleSansFiletRecetteUci.slice(2, 4))}`);
+    if (sFrom) sFrom.classList.add("finale-sans-filet-recette-from");
+    if (sTo)   sTo.classList.add("finale-sans-filet-recette-to");
+  }
   renderHistory();
+}
+
+// ── Issue #177, point 6 : bandeau d'avertissement + mise en évidence
+// brève du coup annulé (étape 2) ────────────────────────────────────────
+// Réutilise #game-over-banner (déjà réservé pour le mode finale, voir
+// GAME_OVER_BANNER_RESERVE_MODES/board.js) — une catégorie de plus
+// ("avertissement", board.css), jamais le texte discret de #finale-status
+// seul (reproche d'Alain : message trop discret, retour de la pièce
+// incompris). Reste affiché jusqu'au coup suivant (hideGameOverBanner(),
+// appelée depuis onFinaleBoardClick) ou toute autre action qui appelle
+// déjà hideGameOverBanner() (nouvelle finale/démonstration/répétition...).
+function _finaleShowBandeauAvertissement(texte) {
+  const el = document.getElementById("game-over-banner");
+  if (!el) return;
+  const reserve = el.classList.contains("game-over-banner-reserve");
+  el.className = "game-over-banner game-over-banner--avertissement" + (reserve ? " game-over-banner-reserve" : "");
+  el.innerHTML = "";
+  const icone = document.createElement("span");
+  icone.textContent = "⚠";
+  icone.setAttribute("aria-hidden", "true");
+  const msg = document.createElement("span");
+  msg.textContent = texte;
+  el.appendChild(icone);
+  el.appendChild(msg);
+  document.body.classList.add("game-over-active");
+}
+
+let _finaleRefusHighlightTimer = null;
+
+// Met en évidence brièvement (quelques secondes, pas une animation
+// clignotante) les cases départ/arrivée du coup annulé, pour que le retour
+// de la pièce à sa case de départ (déjà effectué par _finaleApplyRevert
+// avant cet appel) soit compris — un seul minuteur à la fois.
+function _finaleHighlightRefusBriefly(fromId, toId) {
+  if (_finaleRefusHighlightTimer) clearTimeout(_finaleRefusHighlightTimer);
+  const elFrom = fromId ? document.getElementById(`sq-${fromId}`) : null;
+  const elTo   = toId   ? document.getElementById(`sq-${toId}`)   : null;
+  if (elFrom) elFrom.classList.add("finale-refus-from");
+  if (elTo)   elTo.classList.add("finale-refus-to");
+  _finaleRefusHighlightTimer = setTimeout(() => {
+    if (elFrom) elFrom.classList.remove("finale-refus-from");
+    if (elTo)   elTo.classList.remove("finale-refus-to");
+    _finaleRefusHighlightTimer = null;
+  }, 3000);
 }
 
 function updateFinaleStatus() {
@@ -1194,6 +1533,10 @@ function updateFinaleStatus() {
   statusEl.textContent = text;
   _finaleUpdateStatementTrait();
   _finaleVerifierRegle50Coups();
+  // Issue #177 : "Commencer l'étape"/"Recommencer l'étape" suit finaleWaiting
+  // (grisé pendant qu'une réponse serveur est attendue) — rappelé ici plutôt
+  // que dans chaque appelant de updateFinaleStatus(), déjà systématique.
+  _finaleUpdateCommencerEtapeButton();
 }
 
 // ── Règle des 50/75 coups sans prise ni coup de pion (issue #174) ───────
@@ -1429,6 +1772,15 @@ function onFinaleBoardClick(e) {
   // renderFinaleBoard) ne s'applique plus une fois le coup joué, accepté
   // ou non.
   _finaleRepetitionClearShowMove();
+  // Issue #177, étape 3 : les cases rouges du coup de la recette abandonnée
+  // ne s'appliquent plus non plus une fois le coup suivant joué.
+  finaleSansFiletRecetteUci = null;
+  // Issue #177, point 6 : le bandeau d'avertissement du coup annulé (étape
+  // 2) reste affiché jusqu'au coup suivant — précisément celui-ci (sans
+  // effet si aucun bandeau de ce type n'était affiché, ou si la partie est
+  // réellement terminée : finaleGameOver bloque déjà l'entrée dans cette
+  // fonction dans ce cas).
+  hideGameOverBanner();
   renderFinaleBoard(move.from, move.to);
   finaleWaiting = true;
   finaleFenAvantCoup = fenAvant;
@@ -1449,6 +1801,12 @@ function onFinaleBoardClick(e) {
     socket.emit("finale_repetition_move", {
       fen_avant: fenAvant,
       uci: move.from + move.to + (move.promotion || ""),
+      // Issue #177, étape 3 ("Répétition sans filet") : lu par le serveur
+      // UNIQUEMENT si ce coup s'écarte de la recette (voir
+      // on_finale_repetition_move, app.py) — pour la réponse automatique de
+      // l'entraînement ORDINAIRE qui démarre alors ; sans effet tant que le
+      // coup suit encore la recette, et toujours sans effet à l'étape 2.
+      adversaire_varie: finaleAdversaireVarieEnabled(),
     });
     return;
   }
@@ -1556,6 +1914,24 @@ function _finaleRepetitionShowResume(resume) {
   panel.style.display = "flex";
 }
 
+// Issue #177, étape 3 ("Répétition sans filet") : résumé affiché à
+// l'ABANDON de la recette (champs distincts du résumé de fin de ligne
+// ci-dessus — nb_coups_suivis/erreurs/aides, pas de ligne_san puisque la
+// ligne n'a jamais été terminée) — même panneau/mêmes trois actions,
+// réutilisés tels quels (finaleRepetitionRejouer/ChoisirAutreLigne/
+// PasserEntrainementLibre, voir index.html).
+function _finaleRepetitionShowResumeAbandon(resume, coupJoueSan, coupRecetteSan) {
+  if (!resume) return;
+  const panel = document.getElementById("finale-repetition-resume-panel");
+  const texteEl = document.getElementById("finale-repetition-resume-texte");
+  if (!panel || !texteEl) return;
+  texteEl.textContent =
+    `Recette abandonnée après ${resume.nb_coups_suivis} coup(s) suivi(s), ${resume.erreurs} erreur(s), ` +
+    `${resume.aides} aide(s) utilisée(s) — vous avez joué ${coupJoueSan} au lieu de ${coupRecetteSan}, ` +
+    "la partie continue en entraînement ordinaire.";
+  panel.style.display = "flex";
+}
+
 // Remet l'état CLIENT à "hors répétition" (point 7 de l'issue) — jamais
 // d'émission réseau ici : utilisé quand le serveur a déjà lui-même remis
 // _finale_repetition_active à False de son côté (nouvelle finale/
@@ -1602,6 +1978,15 @@ function startFinaleRepetition() {
   finaleRepetitionActive  = true;
   finaleRepetitionErreurs = 0;
   finaleRepetitionAides   = 0;
+  // Issue #177, étape 3 ("Répétition sans filet") : indicateur posé par
+  // commencerFinaleEtape() juste avant cet appel, jamais un paramètre de
+  // cette fonction (signature à zéro argument réutilisée telle quelle,
+  // voir test_issue171_finale_repetition_guidee.py) — lu puis consommé
+  // immédiatement, pour ne jamais rester posé au prochain appel "normal"
+  // (étape 2) de cette même fonction.
+  finaleRepetitionSansFilet = _finaleRepetitionSansFiletDemande;
+  _finaleRepetitionSansFiletDemande = false;
+  finaleSansFiletRecetteUci = null;
   _finaleRepetitionClearShowMove();
   _finaleClearHintEtCoupDu();
   _finaleResetMoveAnalysis();
@@ -1611,9 +1996,14 @@ function startFinaleRepetition() {
   updateFinaleDemoToggleButton();
   updateFinaleReculerButton();
   updateFinaleRepetitionControlsVisibility();
-  if (statusEl) statusEl.textContent = "Chargement de la répétition guidée...";
+  if (typeof updateFinaleEtapeSelector === "function") updateFinaleEtapeSelector();
+  if (statusEl) {
+    statusEl.textContent = finaleRepetitionSansFilet
+      ? "Chargement de la répétition sans filet..."
+      : "Chargement de la répétition guidée...";
+  }
 
-  const payload = {};
+  const payload = { sans_filet: finaleRepetitionSansFilet };
   if (id) payload.id = id;
   if (!id) payload.fen = _finaleStartFen() || (finaleGame ? finaleGame.fen() : "");
   if (finaleDemoLigneChoisie) payload.ligne_demo = finaleDemoLigneChoisie;
@@ -1682,6 +2072,10 @@ if (typeof socket !== "undefined") {
     finaleFenAvantCoup = null;
     finaleMoveAwaitingFen = null;
     _finaleRepetitionForceStopLocal();
+    // Issue #177, étape 3 : nouvelle finale/position — l'éventuel abandon
+    // de recette d'une partie précédente n'a plus de sens.
+    finaleRepetitionSansFilet = false;
+    finaleSansFiletRecetteUci = null;
     if (data.position_posee) finaleCurrentInversee = false;
     _finaleCommentPending = false;
     if (_finaleCommentWait) { _finaleCommentWait.finish(); _finaleCommentWait = null; }
@@ -1731,6 +2125,10 @@ if (typeof socket !== "undefined") {
     updateFinaleReculerButton();
     updateFinaleRepetitionButton();
     if (typeof updateFinaleRandomButton === "function") updateFinaleRandomButton();
+    // Issue #177 : disponibilité des 5 étapes pour cette nouvelle position —
+    // APRÈS updateFinaleRandomButton() ci-dessus, dont updateFinaleEtapeSelector()
+    // relit l'état .disabled pour l'étape 5.
+    updateFinaleEtapeSelector();
     setActiveMode("finale");
 
     // Même rendu pour une finale de bibliothèque, un mat fourni ou une
@@ -1794,6 +2192,8 @@ if (typeof socket !== "undefined") {
     finaleCinquanteCoupsDecide = false;
     _finaleHideNulleCinquantePropose();
     _finaleRepetitionForceStopLocal();
+    finaleRepetitionSansFilet = false;
+    finaleSansFiletRecetteUci = null;
     // Issue #162 : message fixe de source, affiché par updateFinaleStatus.
     finaleDemoSourceMessage = data.demo_source_message || null;
     finaleCampAlain = data.camp_alain === "noirs" ? "noirs" : "blancs";
@@ -1812,6 +2212,7 @@ if (typeof socket !== "undefined") {
     updateFinaleDemoPrevButton();
     updateFinaleDemoToggleButton();
     updateFinaleReculerButton();
+    updateFinaleEtapeSelector();
     setActiveMode("finale");
 
     _finaleSetStatement(data.nom, data.description, finaleCampAlain);
@@ -2136,6 +2537,7 @@ if (typeof socket !== "undefined") {
     updateFinaleDemoToggleButton();
     updateFinaleReculerButton();
     updateFinaleRepetitionControlsVisibility();
+    updateFinaleEtapeSelector();
     setActiveMode("finale");
 
     _finaleSetStatement(data.nom, data.description, finaleCampAlain);
@@ -2223,6 +2625,13 @@ if (typeof socket !== "undefined") {
     if (typeof data.erreurs === "number") finaleRepetitionErreurs = data.erreurs;
     finaleKingRestrictedSquares = data.king_restricted_squares || [];
 
+    // Issue #177, point 6 : cases départ/arrivée du coup annulé, capturées
+    // AVANT le retour en arrière ci-dessous (qui l'a déjà rejoué) — mises en
+    // évidence brièvement une fois le plateau redessiné, pour que le retour
+    // de la pièce à sa case de départ soit compris.
+    const histAvant = finaleGame.history({ verbose: true });
+    const coupAnnule = histAvant[histAvant.length - 1] || null;
+
     const nbPliesAvant = finaleGame.history().length - 1;
     _finaleRepetitionSuppressNextRevertComment = true;
     _finaleApplyRevert(nbPliesAvant);
@@ -2235,9 +2644,76 @@ if (typeof socket !== "undefined") {
     }
     const statusEl = document.getElementById("finale-status");
     if (statusEl) statusEl.textContent = message;
+    // Issue #177, point 6 : en plus de la ligne de statut discrète
+    // ci-dessus (reproche d'Alain), un bandeau nettement plus visible près
+    // de l'échiquier, qui reste affiché jusqu'au coup suivant plutôt que de
+    // disparaître seul (voir _finaleShowBandeauAvertissement ci-dessus).
+    _finaleShowBandeauAvertissement("Ce n'est pas le coup de la recette — votre coup a été annulé. " + message.slice("Ce n'est pas le coup de la recette.".length).trim());
+    if (coupAnnule) {
+      _finaleHighlightRefusBriefly(
+        freeAlgebraicToSquareId(coupAnnule.from),
+        freeAlgebraicToSquareId(coupAnnule.to),
+      );
+    }
     if (data.commentaire_recette) {
       _finaleUpdateDemoComment({ commentaire: data.commentaire_recette, coup: null });
     }
+  });
+
+  // Issue #177, étape 3 ("Répétition sans filet") : contrairement à
+  // finale_repetition_refus ci-dessus, le coup hors recette n'est PAS
+  // annulé — il a déjà été accepté côté serveur (app.py
+  // on_finale_repetition_move), qui répond ici avec la réponse automatique
+  // de l'entraînement ORDINAIRE (Stockfish, éventuellement varié) depuis la
+  // position atteinte. Le coup d'Alain est déjà dans finaleGame (appliqué
+  // optimistiquement par onFinaleBoardClick) ; seule la réponse de
+  // l'adversaire (data.uci, si fourni) reste à appliquer ici.
+  socket.on("finale_repetition_sans_filet_ecart", (data) => {
+    finaleWaiting = false;
+    if (!finaleActive || !finaleRepetitionActive || !finaleGame || !data) return;
+    if (finaleMoveAwaitingFen === null) return;
+    finaleMoveAwaitingFen = null;
+
+    // La recette est abandonnée : la partie continue en entraînement
+    // ordinaire (onFinaleBoardClick émettra finale_move pour le prochain
+    // coup d'Alain, plus finale_repetition_move).
+    finaleRepetitionActive = false;
+    updateFinaleRepetitionControlsVisibility();
+
+    if (typeof data.erreurs === "number") finaleRepetitionErreurs = data.erreurs;
+    finaleKingRestrictedSquares = data.king_restricted_squares || [];
+    // Cases rouges + notation du coup de la recette abandonnée (point 4 de
+    // l'issue), affichées par renderFinaleBoard jusqu'au coup suivant.
+    finaleSansFiletRecetteUci = data.coup_recette_uci || null;
+
+    if (data.uci) {
+      const move = finaleGame.move({
+        from: data.uci.slice(0, 2), to: data.uci.slice(2, 4), promotion: data.uci.slice(4, 5) || "q",
+      });
+      if (move) renderFinaleBoard(move.from, move.to);
+      else renderFinaleBoard();
+    } else {
+      renderFinaleBoard();
+    }
+
+    const ecarte = `Écart signalé : vous avez joué ${data.coup_joue_san} au lieu du coup de la recette ${data.coup_recette_san}. ` +
+      "La recette est abandonnée, vous continuez contre l'adversaire.";
+
+    if (data.game_over) {
+      finaleGameOver = true;
+      const info = data.game_over_info
+        ? { ...data.game_over_info, message: `${ecarte} ${data.game_over_info.message}` }
+        : { gagnant: null, message: ecarte };
+      showGameOverBanner(info, finaleCampAlain);
+    } else {
+      _finaleShowBandeauAvertissement(ecarte);
+    }
+
+    _finaleRepetitionShowResumeAbandon(data.resume, data.coup_joue_san, data.coup_recette_san);
+    updateFinaleStatus();
+    updateFinaleReculerButton();
+    if (typeof updateFinaleEtapeSelector === "function") updateFinaleEtapeSelector();
+    if (typeof updateSharedControlBar === "function") updateSharedControlBar();
   });
 
   // Bouton "Montrer le coup de la recette" (point 5 de l'issue) — mêmes
