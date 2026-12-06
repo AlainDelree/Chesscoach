@@ -108,11 +108,11 @@ class TestEligibilite(unittest.TestCase):
         _ecrire_bibliotheque(config.FINALES_PATH, [
             _entree("gagnante", "Roi + Dame contre Roi", FEN_ROI_DAME, "blancs"),
             _entree("perdante", "Dame contre Alain", FEN_ROI_DAME, "noirs"),
-            _entree("nulle", "Rois seuls", "8/8/8/4k3/4K3/8/8/8 w - - 0 1", "blancs"),
+            _entree("nulle", "Rois seuls", "8/8/8/3k4/8/3K4/8/8 w - - 0 1", "blancs"),
             _entree("un_mat", "Mat fourni", FEN_ROI_DAME, "blancs", categorie="mat"),
             _entree(
                 "trop_de_pieces", "Trop de pièces",
-                "r5k1/8/8/8/8/8/8/R3K2R w - - 0 1", "blancs",
+                "r5k1/8/8/8/8/8/4P3/R3K2R w - - 0 1", "blancs",
             ),
         ])
 
@@ -124,7 +124,7 @@ class TestEligibilite(unittest.TestCase):
         eligibles, ignorees = gds.finales_eligibles()
         self.assertEqual([e["id"] for e in eligibles], ["gagnante"])
         raisons = {i["id"]: i["raison"] for i in ignorees}
-        self.assertIn("perdante", raisons["perdante"] := raisons["perdante"])
+        self.assertIn("perdante", raisons["perdante"])
         self.assertIn("nulle", raisons["nulle"])
         self.assertIn("mat", raisons["un_mat"])
         self.assertIn("pièces", raisons["trop_de_pieces"])
@@ -313,13 +313,17 @@ class TestTablesAbsentes(unittest.TestCase):
     ligne inventée par un moteur — simulé sans dépendre de la machine."""
 
     def setUp(self):
-        self._ancien_syzygy_path = config.SYZYGY_PATH
-        config.SYZYGY_PATH = Path(tempfile.mkdtemp()) / "dossier_syzygy_absent_issue173"
+        # syzygy_tables.py fait `from config import SYZYGY_PATH` (copie locale du
+        # nom) : patcher config.SYZYGY_PATH n'a donc aucun effet sur son
+        # comportement — convention établie par test_issue161_finale_verdict_technique.py,
+        # reprise ici à l'identique.
+        self._ancien_syzygy_path = syzygy_tables.SYZYGY_PATH
+        syzygy_tables.SYZYGY_PATH = Path(tempfile.mkdtemp()) / "dossier_syzygy_absent_issue173"
         self._ancienne_tablebase = syzygy_tables._tablebase
         syzygy_tables._tablebase = None  # force une réouverture avec le nouveau chemin
 
     def tearDown(self):
-        config.SYZYGY_PATH = self._ancien_syzygy_path
+        syzygy_tables.SYZYGY_PATH = self._ancien_syzygy_path
         syzygy_tables._tablebase = self._ancienne_tablebase
 
     def test_arret_sans_exception_et_rien_ecrit(self):

@@ -87,3 +87,35 @@ deux (ou plus) sont proposées à Alain dans un menu « Ligne » à côté de
 — ce n'est plus un choix figé par le serveur. Un fichier dont la ligne est
 invalide (illisible, vide, coup illégal) n'apparaît jamais dans ce menu,
 seulement dans le journal du serveur.
+
+## Générer une ligne de brouillon à partir des tables Syzygy (issue #173)
+
+Écrire une ligne à la main est long et risqué (une ligne illégale ou qui
+ne mène pas au mat est simplement refusée). `scripts/generer_demos_syzygy.py`
+produit un brouillon de PGN joué de façon optimale d'après les tables
+Syzygy (déjà installées pour le mode finale), pour les finales de la
+bibliothèque (5 pièces ou moins, résultat gagnant pour Alain) :
+
+```
+python3 scripts/generer_demos_syzygy.py                       # toutes les finales éligibles
+python3 scripts/generer_demos_syzygy.py --finales roi_pion_colonne_e
+python3 scripts/generer_demos_syzygy.py --lignes 3             # + 2 lignes alternatives
+```
+
+Les fichiers sont écrits dans un dossier de travail HORS du dépôt (jamais
+directement ici), affiché dans le résumé final de la commande. Pour
+chaque fichier produit :
+
+1. Ouvrir le PGN, vérifier que la ligne vous semble pédagogique — une
+   ligne optimale selon les tables n'est pas forcément la plus
+   compréhensible pour rejouer la technique (les tables ne choisissent
+   que la victoire la plus rapide/la défense la plus longue, jamais la
+   clarté).
+2. Ajouter les commentaires entre accolades à la main (voir ci-dessus) —
+   l'outil n'en écrit aucun.
+3. Copier le fichier retenu ici (`data/demos/`), en lui donnant si besoin
+   un nom plus parlant.
+
+L'outil ne modifie jamais `data/finales.json` ni ce dossier directement ;
+sans tables Syzygy installées, il s'arrête avec un message clair plutôt
+que d'inventer une ligne.

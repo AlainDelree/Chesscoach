@@ -257,6 +257,27 @@ commentaire d'introduction n'est repris que si la démonstration démarre au
 tout premier coup du fichier (`ply == 0`) — sinon `None` (pas de sens pour
 un point de départ choisi plus loin dans la partie).
 
+**Génération de lignes de démonstration à partir des tables Syzygy**
+(`scripts/generer_demos_syzygy.py`, issue #173) : outil en ligne de
+commande, PAS une fonctionnalité de l'interface, qui écrit des PGN de
+démonstration bruts (sans commentaire) pour les finales de la bibliothèque
+(`finales.py`, lue mais jamais modifiée) de 5 pièces ou moins dont le
+résultat théorique est gagnant pour Alain — à chaque coup, le camp qui
+gagne joue le coup qui conserve la victoire avec la distance DTZ la plus
+courte (`syzygy_tables.coup_le_plus_rapide`, plus `coup_gagnant_optimal`
+dans le script pour les finales avec pion — voir sa docstring : la
+distance DTZ brute n'est comparable entre coups que s'ils remettent tous
+le compteur des 50 coups à zéro de la même façon), le camp qui perd celui
+qui résiste le plus longtemps (`syzygy_tables.coup_le_plus_lent`, ajoutée
+par cette issue, symétrique de `coup_le_plus_rapide`) ; égalités toujours
+départagées par ordre alphabétique UCI (déterministe). Écrit dans
+`config.FINALE_DEMOS_SYZYGY_GENERE_DIR` (dossier de travail sous
+`DATA_DIR`, PAS `data/demos/`) ; chaque fichier produit est relu avec
+`finale_demos.py` (légalité, position de départ, mat final) avant d'être
+gardé. Alain relit, commente à la main et copie lui-même dans
+`data/demos/` les lignes qu'il garde (voir `data/demos/README.md`) — ce
+script n'écrit jamais dans `data/demos/` ni dans `data/finales.json`.
+
 **"Coup précédent"** (issue #162) : `_finale_demo_history` (jamais tronqué)
 porte tous les coups déjà joués une fois dans la démonstration en cours,
 `_finale_demo_cursor` le nombre actuellement appliqués à
