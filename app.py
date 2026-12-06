@@ -550,6 +550,109 @@ def _choisir_coup_adversaire_finale(board: chess.Board, adversaire_varie: bool) 
     return engine_manager.get_move_finales(board, think_time=0.5), None
 
 
+# Sentinelle mat/cp partagée par _valeur_camp_apres_coup ci-dessous — même
+# principe que MATE_SCORE_SENTINEL (finale_adversaire_varie.py), ré-implémentée
+# ici en pure fonction locale plutôt que d'importer un nom privé d'un autre
+# module (convention du dépôt, voir finale_demos.nettoyer_commentaire/
+# position_cle, "rendue publique" quand effectivement partagée).
+_FINALE_REPETITION_MATE_SCORE_SENTINEL = 100000
+
+
+def _valeur_camp_apres_coup(board_apres: chess.Board, camp_color: bool) -> int | None:
+    """Évalue `board_apres` (position déjà jouée) avec Stockfish et renvoie
+    la valeur du point de vue de `camp_color` (le camp qui vient de jouer le
+    coup menant à `board_apres`), mat et cp unifiés par une sentinelle
+    (comme finale_adversaire_varie._valeur_cp) — utilisé UNIQUEMENT par
+    _evaluer_coup_hors_recette_finale ci-dessous (mode "Répétition guidée",
+    issue #171) pour comparer deux coups candidats sur un pied d'égalité.
+    None si Stockfish est indisponible ou si l'évaluation échoue."""
+    if not engine_manager:
+        return None
+    eval_info = engine_manager.evaluate(board_apres, depth=DEPTH_EXERCICE_TEMPS_REEL)
+    mate = eval_info.get("mate")
+    cp = eval_info.get("cp")
+    # eval_info est du point de vue du camp au trait dans board_apres,
+    # c'est-à-dire l'ADVERSAIRE de camp_color (qui vient de jouer) — inversé
+    # (sign = -1) pour revenir au point de vue de camp_color ; +1 dans le
+    # seul cas où board_apres serait exceptionnellement déjà au trait de
+    # camp_color (ne devrait pas arriver dans l'appel actuel, où
+    # board_apres suit toujours immédiatement le coup de camp_color).
+    sign = -1 if board_apres.turn != camp_color else 1
+    if mate is not None:
+        valeur = (
+            _FINALE_REPETITION_MATE_SCORE_SENTINEL - mate
+            if mate > 0 else -_FINALE_REPETITION_MATE_SCORE_SENTINEL - mate
+        )
+        return sign * valeur
+    if cp is not None:
+        return sign * cp
+    return None
+
+
+def _evaluer_coup_hors_recette_finale(
+    fen_avant: str, move_joue: chess.Move, move_recette: chess.Move
+) -> str | None:
+    """Mode "Répétition guidée" (issue #171, point 4) : verdict sur un coup
+    d'Alain qui diffère du coup attendu de la recette PGN — jamais pour
+    classer le coup refusé lui-même (qui reste toujours refusé), seulement
+    pour nuancer le message ("aussi valable"/"moins bon").
+
+    Dans le périmètre des tables Syzygy (syzygy_tables.
+    distances_dtz_coups_preservant_resultat) : "aussi_valable" si le coup
+    joué préserve le MÊME résultat théorique que la recette ET atteint une
+    distance DTZ égale ou meilleure (plus rapide si gagnant/nul, plus lente
+    — donc meilleure défense — si perdant) ; "moins_bon" sinon (résultat
+    différent ou distance moins bonne). Hors tables (ou recette elle-même
+    hors du résultat sondé, cas limite qui ne devrait pas arriver), repli
+    sur un contrôle Stockfish à marge raisonnable
+    (config.FINALE_REPETITION_MARGE_CP) comparant l'évaluation de la
+    position après chacun des deux coups, du point de vue du camp qui
+    vient de jouer.
+
+    Retourne None (jamais de verdict inventé, point 4 de l'issue) si
+    l'analyse est indisponible dans les deux régimes — l'appelant doit
+    alors se limiter au message "ce n'est pas le coup de la recette", sans
+    nuance supplémentaire."""
+    try:
+        board = chess.Board(fen_avant)
+    except Exception:
+        return None
+    if move_joue not in board.legal_moves or move_recette not in board.legal_moves:
+        return None
+
+    camp_color = board.turn
+    info = syzygy_tables.distances_dtz_coups_preservant_resultat(board)
+    if info is not None:
+        distances = info["distances"]
+        resultat = info["resultat"]
+        d_joue = distances.get(move_joue.uci())
+        d_recette = distances.get(move_recette.uci())
+        if d_joue is not None and d_recette is not None:
+            if resultat < 0:
+                return "aussi_valable" if d_joue >= d_recette else "moins_bon"
+            return "aussi_valable" if d_joue <= d_recette else "moins_bon"
+        if d_joue is None and d_recette is not None:
+            # Le coup joué ne préserve même pas le résultat théorique de la
+            # recette : nécessairement moins bon, pas besoin de Stockfish.
+            return "moins_bon"
+        # d_recette absent (cas limite : la recette elle-même hors du
+        # résultat sondé, ne devrait pas arriver en pratique) — aucune
+        # conclusion fiable par les tables, repli sur Stockfish ci-dessous.
+
+    try:
+        board_joue = board.copy()
+        board_joue.push(move_joue)
+        board_recette = board.copy()
+        board_recette.push(move_recette)
+    except Exception:
+        return None
+    val_joue = _valeur_camp_apres_coup(board_joue, camp_color)
+    val_recette = _valeur_camp_apres_coup(board_recette, camp_color)
+    if val_joue is None or val_recette is None:
+        return None
+    return "aussi_valable" if (val_recette - val_joue) <= config.FINALE_REPETITION_MARGE_CP else "moins_bon"
+
+
 # Mode série, étape 1 (issue #139, suite #125) : libellés français des
 # verdicts officiels Lichess, mots exacts déjà utilisés ailleurs (prompt
 # système llm_coach.py, fact_checker.py) — jamais atténués (issue #134).
@@ -4068,6 +4171,36 @@ _finale_demo_pgn_intro_comment: str | None = None
 _finale_demo_pgn_comments: list[str | None] = []
 _finale_demo_pgn_labels: list[str] = []
 
+# Mode "Répétition guidée" (issue #171) : rejoue une ligne de démonstration
+# PGN (finale_demos.py, même dossier/mêmes fichiers que la démonstration
+# ci-dessus — voir docs/contexte/finales.md pour le lien entre les deux) en
+# exigeant qu'Alain trouve lui-même le coup de la recette à chaque tour,
+# l'adversaire répondant avec le coup suivant de la ligne (jamais Stockfish/
+# IA pour ce choix). Contrairement à la démonstration (plateau tenu côté
+# serveur, _finale_demo_board), AUCUN plateau n'est conservé ici : comme le
+# jeu normal (on_finale_move), chaque requête porte sa propre FEN, et la
+# position à n'importe quel stade de la ligne se recalcule à la demande par
+# rejeu depuis _finale_repetition_board_depart (voir _finale_repetition_board_a
+# ci-dessous) — plus simple et plus robuste pour la resynchronisation après
+# un retour en arrière (point 8 de l'issue) qu'un plateau mutable à tenir en
+# phase avec le curseur.
+#
+# _finale_repetition_cursor : nombre de demi-coups de la ligne déjà joués
+# (par Alain ou par l'adversaire automatique) — avance UNIQUEMENT quand un
+# coup d'Alain correspond exactement à la recette (jamais pour un coup hors
+# recette, qui est refusé et repris, voir on_finale_repetition_move) ;
+# resynchronisé explicitement par on_finale_repetition_revert après un
+# retour en arrière côté client.
+_finale_repetition_active: bool = False
+_finale_repetition_board_depart: chess.Board | None = None
+_finale_repetition_pgn_moves: list[chess.Move] | None = None
+_finale_repetition_pgn_comments: list[str | None] = []
+_finale_repetition_pgn_labels: list[str] = []
+_finale_repetition_pgn_intro_comment: str | None = None
+_finale_repetition_cursor: int = 0
+_finale_repetition_erreurs: int = 0
+_finale_repetition_aides: int = 0
+
 # Messages fixes du programme (issue #162, point 5 ; titre de la ligne
 # ajouté par l'issue #166) — textes figés affichés côté client (ligne
 # d'état du panneau "Travail de finales") pour informer Alain de l'origine
@@ -4134,6 +4267,33 @@ def _finale_demo_pgn_labels_calculer(board_depart: chess.Board, moves: list[ches
     return labels
 
 
+def _finale_comment_info_depuis(
+    cursor: int, intro_comment: str | None, comments: list[str | None], labels: list[str]
+) -> dict | None:
+    """Cœur partagé par _finale_demo_comment_info et
+    _finale_repetition_comment_info ci-dessous (issue #171, point 1 : les
+    deux modes lisent des commentaires PGN de la même forme — un
+    commentaire d'introduction + un par coup — juste stockés dans des jeux
+    de variables globales distincts, démonstration vs répétition guidée) :
+    `cursor` <= 0 renvoie le commentaire d'introduction (sans coup
+    associé) ; `cursor` > 0 celui du DERNIER coup joué pour atteindre cette
+    position (`comments[cursor - 1]`), avec son numéro/sa notation
+    (`labels[cursor - 1]`). None si absent/vide après nettoyage — jamais un
+    texte périmé."""
+    if cursor <= 0:
+        if not intro_comment:
+            return None
+        return {"commentaire": intro_comment, "coup": None}
+    idx = cursor - 1
+    if idx >= len(comments):
+        return None
+    commentaire = comments[idx]
+    if not commentaire:
+        return None
+    coup = labels[idx] if idx < len(labels) else None
+    return {"commentaire": commentaire, "coup": coup}
+
+
 def _finale_demo_comment_info(cursor: int) -> dict | None:
     """Commentaire PGN à afficher pour la position de démonstration atteinte
     après `cursor` demi-coups (issue #169, points 2/3/4) — SEUL point de
@@ -4147,28 +4307,72 @@ def _finale_demo_comment_info(cursor: int) -> dict | None:
     alors la zone d'affichage plutôt que d'y laisser un texte périmé (choix
     le plus simple, voir le rapport de clôture).
 
-    `cursor` <= 0 (position de départ, avant tout coup) : le commentaire
-    d'introduction du fichier, sans "coup" associé. `cursor` > 0 : le
-    commentaire du DERNIER coup joué pour atteindre cette position
-    (_finale_demo_pgn_comments[cursor - 1]), avec son numéro/sa notation
-    (_finale_demo_pgn_labels[cursor - 1]) — valable aussi bien après un
-    "Coup suivant" que de retour d'un "Coup précédent", puisque
-    _finale_demo_history porte toujours exactement _finale_demo_pgn_moves en
-    mode "pgn" (jamais un coup Stockfish)."""
+    Valable aussi bien après un "Coup suivant" que de retour d'un "Coup
+    précédent", puisque _finale_demo_history porte toujours exactement
+    _finale_demo_pgn_moves en mode "pgn" (jamais un coup Stockfish)."""
     if _finale_demo_source != "pgn":
         return None
-    if cursor <= 0:
-        if not _finale_demo_pgn_intro_comment:
-            return None
-        return {"commentaire": _finale_demo_pgn_intro_comment, "coup": None}
-    idx = cursor - 1
-    if idx >= len(_finale_demo_pgn_comments):
+    return _finale_comment_info_depuis(
+        cursor, _finale_demo_pgn_intro_comment, _finale_demo_pgn_comments, _finale_demo_pgn_labels
+    )
+
+
+def _finale_repetition_comment_info(cursor: int) -> dict | None:
+    """Équivalent de _finale_demo_comment_info ci-dessus pour le mode
+    "Répétition guidée" (issue #171, point 3) — même cœur partagé
+    (_finale_comment_info_depuis), lu sur les variables globales propres à
+    la répétition (jamais mélangées avec celles de la démonstration : les
+    deux modes sont mutuellement exclusifs, voir les remises à zéro dans
+    on_finale_start/on_finale_start_position/on_finale_abandon/
+    on_finale_demo_start)."""
+    if not _finale_repetition_active:
         return None
-    commentaire = _finale_demo_pgn_comments[idx]
-    if not commentaire:
+    return _finale_comment_info_depuis(
+        cursor,
+        _finale_repetition_pgn_intro_comment,
+        _finale_repetition_pgn_comments,
+        _finale_repetition_pgn_labels,
+    )
+
+
+def _finale_repetition_board_a(cursor: int) -> chess.Board | None:
+    """Position de la ligne de répétition après `cursor` demi-coups déjà
+    joués (par Alain ou par l'adversaire automatique), recalculée par rejeu
+    depuis _finale_repetition_board_depart (issue #171) — jamais de plateau
+    mutable tenu en permanence côté serveur pour ce mode (voir le
+    commentaire du bloc de variables globales ci-dessus). None si la
+    répétition n'est pas active ou si `cursor` dépasse la longueur de la
+    ligne."""
+    if not _finale_repetition_active or _finale_repetition_board_depart is None \
+            or _finale_repetition_pgn_moves is None:
         return None
-    coup = _finale_demo_pgn_labels[idx] if idx < len(_finale_demo_pgn_labels) else None
-    return {"commentaire": commentaire, "coup": coup}
+    if cursor < 0 or cursor > len(_finale_repetition_pgn_moves):
+        return None
+    board = _finale_repetition_board_depart.copy()
+    for move in _finale_repetition_pgn_moves[:cursor]:
+        board.push(move)
+    return board
+
+
+def _finale_repetition_resume() -> dict:
+    """Résumé de fin de ligne affiché côté client (issue #171, point 6) :
+    nombre de coups de la ligne, erreurs/aides comptabilisées pendant cette
+    répétition, et la ligne effectivement jouée (notation SAN) — toujours
+    identique à la ligne de la recette, puisqu'un coup hors recette n'est
+    jamais conservé dans l'historique (toujours refusé et repris, voir
+    on_finale_repetition_move)."""
+    sans = []
+    if _finale_repetition_board_depart is not None and _finale_repetition_pgn_moves is not None:
+        board = _finale_repetition_board_depart.copy()
+        for move in _finale_repetition_pgn_moves:
+            sans.append(board.san(move))
+            board.push(move)
+    return {
+        "nb_coups": len(_finale_repetition_pgn_moves) if _finale_repetition_pgn_moves is not None else 0,
+        "erreurs": _finale_repetition_erreurs,
+        "aides": _finale_repetition_aides,
+        "ligne_san": sans,
+    }
 
 
 def _finale_entry_pour_client(e: dict) -> dict:
@@ -4669,10 +4873,16 @@ def on_finale_start_position(data):
     "Position posée", la description par défaut un texte neutre qui invite
     le coach à commenter la technique sans présupposer de thème."""
     global _finale_camp_alain, _finale_camp_perdant, _finale_nom, _finale_description, _finale_demo_active, _finale_demo_board
+    global _finale_repetition_active
 
     if not engine_manager:
         emit("finale_error", {"error": "stockfish_indisponible"})
         return
+
+    # Issue #171, point 7 : poser une nouvelle position arrête proprement
+    # une éventuelle répétition guidée en cours (la recette ne correspond
+    # plus à la nouvelle position).
+    _finale_repetition_active = False
 
     camp_alain = ((data or {}).get("camp_alain") or "").strip()
     if camp_alain not in ("blancs", "noirs"):
@@ -4739,6 +4949,7 @@ def on_finale_start(data):
     que son roi, pour les cases hachurées) reste toujours déterminé par la
     définition de la finale, jamais par ce choix."""
     global _finale_camp_alain, _finale_camp_perdant, _finale_nom, _finale_description, _finale_demo_active, _finale_demo_board
+    global _finale_repetition_active
 
     if not engine_manager:
         emit("finale_error", {"error": "stockfish_indisponible"})
@@ -4749,6 +4960,11 @@ def on_finale_start(data):
     if not entry:
         emit("finale_error", {"error": "finale_inconnue"})
         return
+
+    # Issue #171, point 7 : "Recommencer cette finale"/changer de finale
+    # (les deux passent par cet événement) arrête proprement une éventuelle
+    # répétition guidée en cours.
+    _finale_repetition_active = False
 
     camp_alain_def = entry["camp_alain"]
     inverser = bool((data or {}).get("inverser", False))
@@ -4823,10 +5039,16 @@ def on_finale_demo_start(data):
     global _finale_camp_alain, _finale_camp_perdant, _finale_nom, _finale_description, _finale_demo_active, _finale_demo_board
     global _finale_demo_source, _finale_demo_pgn_moves, _finale_demo_history, _finale_demo_cursor
     global _finale_demo_pgn_intro_comment, _finale_demo_pgn_comments, _finale_demo_pgn_labels
+    global _finale_repetition_active
 
     if not engine_manager:
         emit("finale_error", {"error": "stockfish_indisponible"})
         return
+
+    # Issue #171, point 7 : lancer une démonstration arrête proprement une
+    # éventuelle répétition guidée en cours (les deux sont mutuellement
+    # exclusives).
+    _finale_repetition_active = False
 
     finale_id = (data or {}).get("id", "")
     entry = finales.get_finale_by_id(finale_id)
@@ -5076,14 +5298,17 @@ def on_finale_demo_stop(_data):
 @socketio.on("finale_abandon")
 def on_finale_abandon(_data):
     """Bouton "Abandonner" (issue #11) : retour à un état neutre côté
-    serveur, pas de sauvegarde."""
+    serveur, pas de sauvegarde. Issue #171, point 7 : arrête aussi
+    proprement une éventuelle répétition guidée en cours."""
     global _finale_camp_alain, _finale_camp_perdant, _finale_nom, _finale_description, _finale_demo_active, _finale_demo_board
+    global _finale_repetition_active
     _finale_camp_alain = None
     _finale_camp_perdant = None
     _finale_nom = None
     _finale_description = None
     _finale_demo_active = False
     _finale_demo_board = None
+    _finale_repetition_active = False
 
 
 @socketio.on("finale_hint")
@@ -5333,6 +5558,296 @@ def on_finale_move(data):
             # "Signaler" côté client (static/finales.js).
             "fen": fen_avant, "mode_origine": "finales", "log_id": log_id,
         })
+
+
+# =============================================================================
+# Mode "Répétition guidée" (issue #171) : rejoue une ligne de démonstration
+# PGN déjà associée à la finale (même fichiers/mêmes fonctions que la
+# démonstration ci-dessus, finale_demos.py) en exigeant qu'Alain trouve
+# lui-même le coup de la recette à chaque tour — l'adversaire répond avec le
+# coup suivant de la ligne, jamais Stockfish/IA pour ce choix (point 8 de
+# l'issue). Voir docs/contexte/finales.md pour le détail du lien avec la
+# démonstration et le jeu normal.
+# =============================================================================
+
+@socketio.on("finale_repetition_start")
+def on_finale_repetition_start(data):
+    """Bouton "Répétition guidée" (issue #171, point 2) : démarre une
+    NOUVELLE partie d'entraînement depuis la position de DÉPART de la
+    finale/position posée actuellement chargée (jamais la position
+    courante de finaleGame, contrairement à finale_demo_start) — même
+    résolution d'entrée que finale_demo_start (bibliothèque par `id`, ou
+    repli sur l'état serveur déjà fixé par finale_start_position pour une
+    position posée, en relisant alors la FEN de départ transmise par le
+    client dans data["fen"]) et même sélection de ligne que la
+    démonstration (finale_demos.lister_lignes_demo/choisir_ligne_demo,
+    data["ligne_demo"]).
+
+    Si le trait de la position de départ revient à l'adversaire selon la
+    ligne choisie, il joue immédiatement son premier coup (comme le coup
+    d'ouverture de finale_start, mais lu dans la recette, jamais calculé
+    par Stockfish)."""
+    global _finale_camp_alain, _finale_camp_perdant, _finale_nom, _finale_description
+    global _finale_demo_active, _finale_demo_board
+    global _finale_repetition_active, _finale_repetition_board_depart, _finale_repetition_pgn_moves
+    global _finale_repetition_pgn_comments, _finale_repetition_pgn_labels, _finale_repetition_pgn_intro_comment
+    global _finale_repetition_cursor, _finale_repetition_erreurs, _finale_repetition_aides
+
+    finale_id = (data or {}).get("id", "")
+    entry = finales.get_finale_by_id(finale_id)
+    if entry:
+        camp_alain_def = entry["camp_alain"]
+        nom = entry["nom"]
+        description = entry["description"]
+        fen_depart = entry["fen"]
+    elif _finale_camp_alain is not None:
+        camp_alain_def = _finale_camp_alain
+        nom = _finale_nom
+        description = _finale_description
+        fen_depart = ((data or {}).get("fen") or "").strip()
+    else:
+        emit("finale_error", {"error": "finale_inconnue"})
+        return
+
+    try:
+        board_depart = chess.Board(fen_depart)
+    except Exception:
+        emit("finale_error", {"error": "fen_ou_coup_invalide"})
+        return
+
+    lignes = finale_demos.lister_lignes_demo(board_depart)
+    ligne_choisie = finale_demos.choisir_ligne_demo(lignes, (data or {}).get("ligne_demo"))
+    if ligne_choisie is None:
+        emit("finale_error", {"error": "finale_repetition_sans_ligne"})
+        return
+    pgn_path = Path(config.FINALE_DEMOS_DIR) / ligne_choisie["fichier"]
+    pgn_moves = finale_demos.charger_ligne_demo(pgn_path, board_depart)
+    if pgn_moves is None:
+        emit("finale_error", {"error": "finale_repetition_sans_ligne"})
+        return
+
+    intro_comment, comments = finale_demos.charger_commentaires_demo(pgn_path, len(pgn_moves))
+    labels = _finale_demo_pgn_labels_calculer(board_depart, pgn_moves)
+
+    _finale_camp_alain = camp_alain_def
+    _finale_camp_perdant = chess.BLACK if camp_alain_def == "blancs" else chess.WHITE
+    _finale_nom = nom
+    _finale_description = description
+    _finale_demo_active = False
+    _finale_demo_board = None
+
+    _finale_repetition_active = True
+    _finale_repetition_board_depart = board_depart
+    _finale_repetition_pgn_moves = pgn_moves
+    _finale_repetition_pgn_comments = comments
+    _finale_repetition_pgn_labels = labels
+    _finale_repetition_pgn_intro_comment = intro_comment
+    _finale_repetition_cursor = 0
+    _finale_repetition_erreurs = 0
+    _finale_repetition_aides = 0
+
+    camp_alain_color = chess.WHITE if camp_alain_def == "blancs" else chess.BLACK
+    board = board_depart.copy()
+    coup_ouverture = None
+    if board.turn != camp_alain_color and not board.is_game_over():
+        move = pgn_moves[0]
+        board.push(move)
+        coup_ouverture = move.uci()
+        _finale_repetition_cursor = 1
+
+    emit("finale_repetition_started", {
+        "fen": board.fen(),
+        "camp_alain": _finale_camp_alain,
+        "nom": _finale_nom,
+        "description": _finale_description,
+        "coup_ouverture": coup_ouverture,
+        "king_restricted_squares": _finale_restricted_king_squares(board, _finale_camp_perdant),
+        "commentaire_info": _finale_repetition_comment_info(_finale_repetition_cursor),
+        "ligne_titre": ligne_choisie["titre"],
+    })
+
+
+@socketio.on("finale_repetition_move")
+def on_finale_repetition_move(data):
+    """Coup d'Alain en répétition guidée (issue #171, point 3/4) : accepté
+    UNIQUEMENT s'il correspond exactement au coup suivant de la recette
+    PGN — comparaison au coup, jamais à une classification Stockfish/tables
+    (hors périmètre de ce mode). Un coup accepté avance le curseur de la
+    ligne et déclenche, si besoin, la réponse automatique de l'adversaire
+    (lue dans la même ligne, jamais Stockfish/IA). Un coup refusé ne change
+    RIEN côté serveur (le curseur reste en place) — c'est au client de
+    reprendre la position (_finaleApplyRevert côté client, même cœur que le
+    retour en arrière normal)."""
+    global _finale_repetition_cursor, _finale_repetition_erreurs
+
+    if not _finale_repetition_active or _finale_repetition_pgn_moves is None \
+            or _finale_repetition_board_depart is None:
+        emit("finale_error", {"error": "finale_inconnue"})
+        return
+
+    fen_avant = (data or {}).get("fen_avant", "")
+    uci = (data or {}).get("uci", "")
+    try:
+        board = chess.Board(fen_avant)
+        move = chess.Move.from_uci(uci)
+        if move not in board.legal_moves:
+            emit("finale_error", {"error": "coup_illegal"})
+            return
+    except Exception:
+        emit("finale_error", {"error": "fen_ou_coup_invalide"})
+        return
+
+    if _finale_repetition_cursor >= len(_finale_repetition_pgn_moves):
+        emit("finale_error", {"error": "finale_repetition_ligne_terminee"})
+        return
+
+    # La position transmise par le client doit correspondre exactement à
+    # celle attendue à ce stade de la ligne — sinon (désynchronisation,
+    # retour en arrière non resynchronisé) refus clair plutôt qu'une
+    # comparaison de coups hasardeuse (point 8 de l'issue).
+    board_attendu = _finale_repetition_board_a(_finale_repetition_cursor)
+    if board_attendu is None or board.fen() != board_attendu.fen():
+        emit("finale_error", {"error": "finale_repetition_desynchronisee"})
+        return
+
+    coup_recette = _finale_repetition_pgn_moves[_finale_repetition_cursor]
+
+    if move != coup_recette:
+        _finale_repetition_erreurs += 1
+        verdict = _evaluer_coup_hors_recette_finale(fen_avant, move, coup_recette)
+        idx = _finale_repetition_cursor
+        commentaire_recette = (
+            _finale_repetition_pgn_comments[idx]
+            if idx < len(_finale_repetition_pgn_comments) else None
+        )
+        emit("finale_repetition_refus", {
+            "verdict": verdict,
+            "commentaire_recette": commentaire_recette or None,
+            "erreurs": _finale_repetition_erreurs,
+            "king_restricted_squares": _finale_restricted_king_squares(board, _finale_camp_perdant),
+        })
+        return
+
+    board.push(move)
+    _finale_repetition_cursor += 1
+    commentaire_info = _finale_repetition_comment_info(_finale_repetition_cursor)
+
+    # Réponse automatique de l'adversaire SI la ligne continue et que ce
+    # n'est pas (encore) à Alain de jouer — jamais Stockfish/IA ici (point
+    # 8 de l'issue) : toujours le coup suivant de la même recette.
+    opponent_uci = None
+    camp_alain_color = chess.WHITE if _finale_camp_alain == "blancs" else chess.BLACK
+    ligne_terminee = _finale_repetition_cursor >= len(_finale_repetition_pgn_moves)
+    game_over_info = _game_over_info(board)
+    if game_over_info is None and not ligne_terminee and board.turn != camp_alain_color:
+        coup_adversaire = _finale_repetition_pgn_moves[_finale_repetition_cursor]
+        board.push(coup_adversaire)
+        opponent_uci = coup_adversaire.uci()
+        _finale_repetition_cursor += 1
+        ligne_terminee = _finale_repetition_cursor >= len(_finale_repetition_pgn_moves)
+        game_over_info = _game_over_info(board)
+
+    fin_de_ligne = game_over_info is None and ligne_terminee
+    resume = _finale_repetition_resume() if (game_over_info is not None or fin_de_ligne) else None
+
+    emit("finale_repetition_move", {
+        "fen": board.fen(),
+        "uci": opponent_uci,
+        "game_over": game_over_info is not None,
+        "game_over_info": game_over_info,
+        "fin_de_ligne": fin_de_ligne,
+        "resume": resume,
+        "king_restricted_squares": _finale_restricted_king_squares(board, _finale_camp_perdant),
+        "commentaire_info": commentaire_info,
+        "erreurs": _finale_repetition_erreurs,
+    })
+
+
+@socketio.on("finale_repetition_hint")
+def on_finale_repetition_hint(data):
+    """Bouton "Montrer le coup de la recette" (issue #171, point 5) :
+    équivalent de l'indice, mais indique le coup suivant de LA RECETTE (une
+    simple lecture dans _finale_repetition_pgn_moves, jamais un appel
+    Stockfish) — compte comme une aide utilisée (_finale_repetition_aides,
+    repris dans le résumé final)."""
+    global _finale_repetition_aides
+
+    fen = (data or {}).get("fen", "")
+    if not _finale_repetition_active or _finale_repetition_pgn_moves is None:
+        emit("finale_repetition_hint_response", {"fen": fen, "uci": None, "san": None, "disponible": False})
+        return
+    try:
+        board = chess.Board(fen)
+    except Exception:
+        emit("finale_error", {"error": "fen_ou_coup_invalide"})
+        return
+
+    if _finale_repetition_cursor >= len(_finale_repetition_pgn_moves):
+        emit("finale_repetition_hint_response", {"fen": fen, "uci": None, "san": None, "disponible": False})
+        return
+    board_attendu = _finale_repetition_board_a(_finale_repetition_cursor)
+    if board_attendu is None or board.fen() != board_attendu.fen():
+        emit("finale_repetition_hint_response", {"fen": fen, "uci": None, "san": None, "disponible": False})
+        return
+
+    move = _finale_repetition_pgn_moves[_finale_repetition_cursor]
+    _finale_repetition_aides += 1
+    emit("finale_repetition_hint_response", {
+        "fen": fen,
+        "uci": move.uci(),
+        "san": board.san(move),
+        "disponible": True,
+        "aides": _finale_repetition_aides,
+    })
+
+
+@socketio.on("finale_repetition_revert")
+def on_finale_repetition_revert(data):
+    """Resynchronisation du curseur de la ligne après un retour en arrière
+    côté client (issue #171, point 8 — "Reculer d'un coup complet"/clic
+    dans l'historique, qui réutilisent _finaleApplyRevert) : `data["fen"]`
+    doit correspondre EXACTEMENT à la position de la ligne après
+    `data["nb_plies"]` demi-coups (recalculée par _finale_repetition_board_a),
+    sinon refus clair plutôt qu'un curseur hasardeux — ne devrait normalement
+    jamais arriver, un coup hors recette n'étant jamais conservé dans
+    l'historique côté client."""
+    global _finale_repetition_cursor
+
+    if not _finale_repetition_active or _finale_repetition_pgn_moves is None:
+        emit("finale_error", {"error": "finale_inconnue"})
+        return
+
+    fen = (data or {}).get("fen", "")
+    try:
+        nb_plies = int((data or {}).get("nb_plies"))
+        board = chess.Board(fen)
+    except Exception:
+        emit("finale_error", {"error": "fen_ou_coup_invalide"})
+        return
+
+    board_attendu = _finale_repetition_board_a(nb_plies)
+    if board_attendu is None or board.fen() != board_attendu.fen():
+        emit("finale_error", {"error": "finale_repetition_desynchronisee"})
+        return
+
+    _finale_repetition_cursor = nb_plies
+    emit("finale_repetition_revert_response", {
+        "fen": fen,
+        "king_restricted_squares": _finale_restricted_king_squares(board, _finale_camp_perdant),
+        "commentaire_info": _finale_repetition_comment_info(nb_plies),
+    })
+
+
+@socketio.on("finale_repetition_stop")
+def on_finale_repetition_stop(_data):
+    """Bouton "Quitter la répétition" (issue #171, point 7) : revient à
+    l'entraînement ordinaire depuis la position ACTUELLE (contrairement à
+    "Passer à l'entraînement libre contre l'adversaire" du résumé de fin de
+    ligne, qui recharge la position de départ) — rien d'autre à faire côté
+    serveur, finale_move reprend normalement dès que le client émet à
+    nouveau cet événement plutôt que finale_repetition_move."""
+    global _finale_repetition_active
+    _finale_repetition_active = False
 
 
 @socketio.on("signalement_envoyer")

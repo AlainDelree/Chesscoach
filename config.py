@@ -162,6 +162,15 @@ FINALE_ADVERSAIRE_VARIE_MARGE_CP = 30
 # documenté comme approximation dans docs/contexte/finales.md.
 FINALE_IMPORT_SEUIL_NULLE_CP = 30
 
+# Mode "Travail de finales", "Répétition guidée" (issue #171, point 4) :
+# hors du périmètre des tables Syzygy, un coup hors recette est jugé "aussi
+# valable" si l'évaluation Stockfish de la position qui en résulte (du
+# point de vue du camp qui vient de jouer) ne perd pas plus de cette marge,
+# en CENTIPAWNS, par rapport à celle du coup de la recette — même ordre de
+# grandeur que FINALE_ADVERSAIRE_VARIE_MARGE_CP ci-dessus, délibérément
+# distinct (deux décisions différentes, pas réglable depuis l'interface).
+FINALE_REPETITION_MARGE_CP = 30
+
 LLM_API_KEY = os.environ.get("ANTHROPIC_API_KEY", "")
 
 # Configuration Mistral (issue #112) — clé API et modèle pour le second avis

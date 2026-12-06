@@ -173,6 +173,38 @@ let finaleMoveAnalysis        = {};
 // _finaleClearHintEtCoupDu, même cycle de vie que le coup manqué).
 let finaleVarianteAdversaire = null;
 
+// ── Issue #171 : mode "Répétition guidée" ───────────────────────────────────
+// Rejoue la ligne de démonstration PGN choisie dans le menu "Ligne"
+// (finaleDemoLigneChoisie, voir plus haut) en exigeant qu'Alain trouve
+// lui-même le coup de la recette à chaque tour — l'adversaire répond avec le
+// coup suivant de la même ligne (jamais Stockfish/IA, voir app.py
+// on_finale_repetition_move). Réutilise le plateau/l'historique/les
+// hachures/la ligne d'état du jeu normal (finaleGame inchangé), ainsi que
+// la zone de commentaire de la démonstration (#finale-demo-comment,
+// _finaleUpdateDemoComment) pour afficher le "pourquoi" de chaque coup de
+// la recette.
+let finaleRepetitionActive  = false;
+let finaleRepetitionErreurs = 0;
+let finaleRepetitionAides   = 0;
+// Coup de la recette révélé par "Montrer le coup de la recette" (point 5) —
+// affiché en bleu avec les mêmes classes CSS que l'indice habituel
+// (finale-hint-from/-to, renderFinaleBoard), jamais mélangé avec
+// finaleHintUci/San (qui restent inutilisés pendant la répétition).
+let finaleRepetitionMoveUci = null;
+let finaleRepetitionMoveSan = null;
+// Capturé par loadSelectedFinale() juste avant finale_start (issue #171,
+// point 7) : "Camps inversés" désactive le bouton "Répétition guidée" (la
+// recette est écrite pour un seul camp) — sans effet pour une position
+// posée (remis à false par socket.on("finale_started") dans ce cas, la
+// case "Camps inversés" n'ayant alors aucun effet).
+let finaleCurrentInversee = false;
+// Évite qu'une réponse finale_repetition_revert_response (déclenchée par la
+// reprise automatique d'un coup hors recette, voir socket.on(
+// "finale_repetition_refus")) n'écrase le message/commentaire de refus déjà
+// affiché avec le commentaire de la position reprise (identique de toute
+// façon, mais arrivant un instant après sur une réponse réseau distincte).
+let _finaleRepetitionSuppressNextRevertComment = false;
+
 const FINALE_LS_HACHURES = "chesscoach_finale_hachures";
 const FINALE_LS_INDICE   = "chesscoach_finale_indice";
 const FINALE_LS_COUP_DU  = "chesscoach_finale_coup_du";
@@ -287,6 +319,11 @@ function onFinaleCoupDuChange() {
 // d'Alain. Jamais d'appel tant que ces conditions ne sont pas réunies.
 function _finaleMaybeRequestHint() {
   if (!finaleIndiceEnabled()) return;
+  // Issue #171, point 5 : l'indice Stockfish n'a pas de sens en répétition
+  // guidée (comparerait au coup moteur, pas à la recette) — la case est
+  // grisée côté interface, mais ce garde-fou reste pour ne jamais émettre
+  // finale_hint pendant ce mode même si l'état de la case persistait.
+  if (finaleRepetitionActive) return;
   if (!finaleActive || finaleDemoActive || finaleGameOver || !finaleGame) return;
   if (!finaleIsAlainTurn()) return;
   const fen = finaleGame.fen();
@@ -369,6 +406,11 @@ function _finaleGamePgnForAnalysis() {
 // quels, contrairement à l'ancien comportement qui les vidait.
 function abandonFinaleGame() {
   if (!finaleActive || finaleGameOver) return;
+  // Issue #171, point 7 : "Abandonner" arrête proprement une éventuelle
+  // répétition guidée en cours (finale_abandon réinitialise déjà le même
+  // état côté serveur — ici seulement le nettoyage de l'état client/de
+  // l'affichage).
+  _finaleRepetitionForceStopLocal();
   socket.emit("finale_abandon", {});
   finaleGameOver  = true;
   finaleAbandonne = true;
@@ -439,6 +481,10 @@ function updateFinaleDemoToggleButton() {
 // invalides (signalées à part côté serveur, point 1) n'apparaissent jamais
 // dans ce menu — seulement dans le journal serveur, comme avant.
 function _finalePopulateDemoLigneSelect() {
+  // Issue #171 : le bouton "Répétition guidée" dépend de la même liste de
+  // lignes (au moins une VALIDE, pas forcément deux) — recalculé à chaque
+  // fois que cette liste change, même point d'entrée que le menu "Ligne".
+  updateFinaleRepetitionButton();
   const wrapEl = document.getElementById("finale-demo-ligne-wrap");
   const selectEl = document.getElementById("finale-demo-ligne-select");
   if (!wrapEl || !selectEl) return;
@@ -593,7 +639,15 @@ function _finaleApplyRevert(nbPliesAvant) {
   // appel réseau de ce retour, aucune IA, réutilise _finale_restricted_king_squares
   // tel quel côté serveur (voir app.py on_finale_revert). Ignoré à la
   // réception si la position a déjà changé depuis (finale_revert_response).
-  socket.emit("finale_revert", { fen: finaleGame.fen() });
+  // Issue #171, point 8 : en répétition guidée, le même cœur de retour en
+  // arrière resynchronise AUSSI le curseur serveur de la ligne
+  // (finale_repetition_revert, app.py on_finale_repetition_revert) plutôt
+  // que le simple recalcul des hachures de finale_revert.
+  if (finaleRepetitionActive) {
+    socket.emit("finale_repetition_revert", { fen: finaleGame.fen(), nb_plies: nbPliesAvant });
+  } else {
+    socket.emit("finale_revert", { fen: finaleGame.fen() });
+  }
   // Issue #65 point 5 : la partie redevient en cours — réactive "Demander
   // l'avis du coach".
   if (typeof updateSharedControlBar === "function") updateSharedControlBar();
@@ -782,7 +836,12 @@ function loadSelectedFinale(id) {
   const statusEl = document.getElementById("finale-status");
   if (statusEl) statusEl.textContent = "Chargement de la position...";
   const inverserEl = document.getElementById("finale-inverser-camps");
-  socket.emit("finale_start", { id, inverser: !!(inverserEl && inverserEl.checked) });
+  const inverserChecked = !!(inverserEl && inverserEl.checked);
+  // Issue #171, point 7 : mémorisé AVANT l'émission — relu par
+  // updateFinaleRepetitionButton() une fois finale_started reçu, pour
+  // griser "Répétition guidée" (la recette est écrite pour un seul camp).
+  finaleCurrentInversee = inverserChecked;
+  socket.emit("finale_start", { id, inverser: inverserChecked });
 }
 
 function startFinaleDemo() {
@@ -956,6 +1015,16 @@ function renderFinaleBoard(lastFrom, lastTo) {
     if (hFrom) hFrom.classList.add("finale-hint-from");
     if (hTo)   hTo.classList.add("finale-hint-to");
   }
+  // Issue #171, point 5 : "Montrer le coup de la recette" — mêmes classes
+  // CSS que l'indice ci-dessus (même rendu bleu demandé par l'issue),
+  // jamais en même temps (finaleHintUci reste toujours null en répétition,
+  // cf. _finaleMaybeRequestHint).
+  if (finaleRepetitionActive && finaleRepetitionMoveUci && finaleRepetitionMoveUci.length >= 4) {
+    const rFrom = document.getElementById(`sq-${freeAlgebraicToSquareId(finaleRepetitionMoveUci.slice(0, 2))}`);
+    const rTo   = document.getElementById(`sq-${freeAlgebraicToSquareId(finaleRepetitionMoveUci.slice(2, 4))}`);
+    if (rFrom) rFrom.classList.add("finale-hint-from");
+    if (rTo)   rTo.classList.add("finale-hint-to");
+  }
   // Issue #156, point 3 : meilleur coup manqué (rouge), jusqu'au prochain
   // coup (_finaleClearHintEtCoupDu) — cases de la position D'AVANT le coup
   // d'Alain, pas forcément occupées par les mêmes pièces sur le plateau
@@ -1001,6 +1070,15 @@ function updateFinaleStatus() {
   // habituel effectivement joué).
   if (finaleVarianteAdversaire) {
     text += ` — variante : ${finaleVarianteAdversaire.san_joue} au lieu de ${finaleVarianteAdversaire.san_meilleur}`;
+  }
+  // Issue #171 : compteur d'erreurs de la répétition guidée, toujours
+  // visible pendant qu'elle est active, et coup de la recette révélé par
+  // "Montrer le coup de la recette" tant qu'il n'a pas encore été joué.
+  if (finaleRepetitionActive) {
+    text += ` — Répétition guidée : ${finaleRepetitionErreurs} erreur(s)`;
+    if (finaleRepetitionMoveUci && finaleRepetitionMoveSan) {
+      text += ` — Coup de la recette : ${finaleRepetitionMoveSan}`;
+    }
   }
   statusEl.textContent = text;
   _finaleUpdateStatementTrait();
@@ -1157,6 +1235,10 @@ function onFinaleBoardClick(e) {
   // en a un, ne pourra être redemandé qu'une fois la réponse de l'adversaire
   // connue, cf. socket.on("finale_stockfish_move")).
   _finaleClearHintEtCoupDu();
+  // Issue #171 : la case rouge "coup de la recette" (bleue en fait, voir
+  // renderFinaleBoard) ne s'applique plus une fois le coup joué, accepté
+  // ou non.
+  _finaleRepetitionClearShowMove();
   renderFinaleBoard(move.from, move.to);
   finaleWaiting = true;
   finaleFenAvantCoup = fenAvant;
@@ -1168,6 +1250,19 @@ function onFinaleBoardClick(e) {
   setFinaleInverserCampsDisabled(true);
   updateFinaleStatus();
   updateFinaleReculerButton();
+
+  // Issue #171 : en répétition guidée, le coup d'Alain est comparé à la
+  // recette PGN (jamais à Stockfish/au coach) — aucun message de chat, pas
+  // de "commenter chaque coup", circuit complètement séparé de la
+  // démonstration/du jeu normal ci-dessous.
+  if (finaleRepetitionActive) {
+    socket.emit("finale_repetition_move", {
+      fen_avant: fenAvant,
+      uci: move.from + move.to + (move.promotion || ""),
+    });
+    return;
+  }
+
   // Masqué dans le chat sur mobile (issue #69 point 3) — purement présentationnel,
   // cf. commentaire de _coachRenderBubble (board.js).
   _coachRenderBubble("user", `Travail de finales — je joue ${move.san}`, false, "coach-bubble-auto-move");
@@ -1179,6 +1274,194 @@ function onFinaleBoardClick(e) {
     commenter,
     adversaire_varie: finaleAdversaireVarieEnabled(),
   });
+}
+
+// ── Issue #171 : mode "Répétition guidée" ───────────────────────────────────
+
+// Bouton "Répétition guidée" (point 2 de l'issue) : visible uniquement en
+// mode finale, hors démonstration/répétition déjà active ; grisé tant
+// qu'aucune ligne VALIDE n'existe pour la position courante (finaleDemoLignes,
+// même liste que le menu "Ligne") ou que "Camps inversés" a été cochée au
+// chargement (finaleCurrentInversee) — la recette est écrite pour un seul
+// camp.
+function updateFinaleRepetitionButton() {
+  const btn = document.getElementById("finale-repetition-start-btn");
+  if (!btn) return;
+  btn.style.display = (finaleActive && !finaleRepetitionActive) ? "" : "none";
+  const hasValidLine = finaleDemoLignes.some((l) => l.valide);
+  btn.disabled = finaleDemoActive || !hasValidLine || finaleCurrentInversee;
+
+  const aideEl = document.getElementById("finale-repetition-aide");
+  if (!aideEl) return;
+  if (finaleRepetitionActive) {
+    aideEl.style.display = "none";
+  } else if (finaleCurrentInversee) {
+    aideEl.textContent = "Indisponible avec « Camps inversés » : la recette est écrite pour un seul camp.";
+    aideEl.style.display = "";
+  } else if (!hasValidLine) {
+    aideEl.textContent = "Indisponible : aucune ligne de démonstration pour cette position.";
+    aideEl.style.display = "";
+  } else {
+    aideEl.style.display = "none";
+  }
+}
+
+// Affiche/masque les contrôles propres à une répétition déjà en cours
+// ("Quitter la répétition"/"Montrer le coup de la recette") et grise la
+// case "Indice" avec son explication (point 5 de l'issue) — rappelée à
+// chaque changement d'état de la répétition.
+function updateFinaleRepetitionControlsVisibility() {
+  const quitBtn = document.getElementById("finale-repetition-quit-btn");
+  if (quitBtn) quitBtn.style.display = finaleRepetitionActive ? "" : "none";
+  const showMoveBtn = document.getElementById("finale-repetition-show-move-btn");
+  if (showMoveBtn) showMoveBtn.style.display = finaleRepetitionActive ? "" : "none";
+  // Issue #171, point 5 : la case "Indice" compare au coup Stockfish, pas à
+  // la recette — grisée avec une explication visible tant que la
+  // répétition est active (son état coché n'est jamais modifié, pour
+  // revenir au même réglage une fois la répétition quittée).
+  const indiceCb = document.getElementById("finale-afficher-indice");
+  if (indiceCb) indiceCb.disabled = finaleRepetitionActive;
+  const indiceAide = document.getElementById("finale-repetition-indice-aide");
+  if (indiceAide) indiceAide.style.display = finaleRepetitionActive ? "" : "none";
+  // Mutuellement exclusif avec la démonstration (même position/même
+  // panneau) — le bouton reste visible mais désactivé plutôt que masqué,
+  // pour que le libellé explique pourquoi il ne réagit pas.
+  const demoToggleBtn = document.getElementById("finale-demo-toggle-btn");
+  if (demoToggleBtn) demoToggleBtn.disabled = finaleRepetitionActive;
+  updateFinaleRepetitionButton();
+}
+
+function _finaleRepetitionClearShowMove() {
+  finaleRepetitionMoveUci = null;
+  finaleRepetitionMoveSan = null;
+}
+
+function _finaleRepetitionHideResume() {
+  const panel = document.getElementById("finale-repetition-resume-panel");
+  if (panel) panel.style.display = "none";
+}
+
+// Résumé de fin de ligne (point 6 de l'issue) : nombre de coups/erreurs/
+// aides utilisées + la ligne jouée (toujours celle de la recette, un coup
+// hors recette n'étant jamais conservé dans l'historique).
+function _finaleRepetitionShowResume(resume) {
+  if (!resume) return;
+  const panel = document.getElementById("finale-repetition-resume-panel");
+  const texteEl = document.getElementById("finale-repetition-resume-texte");
+  if (!panel || !texteEl) return;
+  const ligne = (resume.ligne_san || []).join(" ");
+  texteEl.textContent =
+    `Ligne terminée : ${resume.nb_coups} coup(s), ${resume.erreurs} erreur(s), ` +
+    `${resume.aides} aide(s) utilisée(s). Ligne jouée : ${ligne}`;
+  panel.style.display = "flex";
+}
+
+// Remet l'état CLIENT à "hors répétition" (point 7 de l'issue) — jamais
+// d'émission réseau ici : utilisé quand le serveur a déjà lui-même remis
+// _finale_repetition_active à False de son côté (nouvelle finale/
+// démonstration/abandon, voir app.py) — "Quitter la répétition" (ci-dessous)
+// est le seul cas qui émet explicitement finale_repetition_stop.
+function _finaleRepetitionForceStopLocal() {
+  if (!finaleRepetitionActive) return;
+  finaleRepetitionActive  = false;
+  finaleRepetitionErreurs = 0;
+  finaleRepetitionAides   = 0;
+  _finaleRepetitionClearShowMove();
+  _finaleRepetitionHideResume();
+  updateFinaleRepetitionControlsVisibility();
+}
+
+// Lancement (point 2 de l'issue) : part TOUJOURS de la position de départ
+// de la finale/position posée actuellement chargée (jamais de la position
+// courante de finaleGame, contrairement à startFinaleDemo) — le serveur
+// résout lui-même la position de départ par id de bibliothèque, ou, pour
+// une position posée, à partir de la FEN transmise ici (_finaleStartFen()).
+function startFinaleRepetition() {
+  const statusEl = document.getElementById("finale-status");
+  if (!finaleActive) return;
+  const btn = document.getElementById("finale-repetition-start-btn");
+  if (btn && btn.disabled && !finaleRepetitionActive) return;
+
+  let id = "";
+  if (!finaleCurrentIsPose) {
+    const selectEl = document.getElementById(finaleActiveSelectId);
+    id = selectEl ? selectEl.value : "";
+  }
+
+  ensureModeSwitchClean("finale");
+  if (typeof coachNewSegment === "function") coachNewSegment("Nouvelle partie");
+  if (typeof _clearGameAnalysisDisplay === "function") _clearGameAnalysisDisplay();
+  hideGameOverBanner();
+  _finaleRepetitionHideResume();
+  finaleWaiting   = true;
+  finaleGameOver  = false;
+  finaleAbandonne = false;
+  finaleFenAvantCoup    = null;
+  finaleMoveAwaitingFen = null;
+  finaleDemoActive = false;
+  finaleRepetitionActive  = true;
+  finaleRepetitionErreurs = 0;
+  finaleRepetitionAides   = 0;
+  _finaleRepetitionClearShowMove();
+  _finaleClearHintEtCoupDu();
+  _finaleResetMoveAnalysis();
+  _finaleUpdateDemoComment(null);
+  updateFinaleDemoNextButton();
+  updateFinaleDemoPrevButton();
+  updateFinaleDemoToggleButton();
+  updateFinaleReculerButton();
+  updateFinaleRepetitionControlsVisibility();
+  if (statusEl) statusEl.textContent = "Chargement de la répétition guidée...";
+
+  const payload = {};
+  if (id) payload.id = id;
+  if (!id) payload.fen = _finaleStartFen() || (finaleGame ? finaleGame.fen() : "");
+  if (finaleDemoLigneChoisie) payload.ligne_demo = finaleDemoLigneChoisie;
+  socket.emit("finale_repetition_start", payload);
+}
+
+// Bouton "Montrer le coup de la recette" (point 5 de l'issue) — équivalent
+// de l'indice, mais interroge la recette (finale_repetition_hint, jamais
+// Stockfish) ; compte comme une aide utilisée côté serveur.
+function finaleRepetitionShowRecetteMove() {
+  if (!finaleRepetitionActive || !finaleActive || !finaleGame || finaleGameOver || finaleWaiting) return;
+  if (!finaleIsAlainTurn()) return;
+  socket.emit("finale_repetition_hint", { fen: finaleGame.fen() });
+}
+
+// "Quitter la répétition" (restartTraining=false, point 7) : entraînement
+// ordinaire depuis la position ACTUELLE. "Passer à l'entraînement libre
+// contre l'adversaire" (restartTraining=true, résumé de fin de ligne,
+// point 6) : recharge la finale depuis sa position de départ.
+function finaleRepetitionQuit(restartTraining) {
+  if (finaleRepetitionActive) {
+    socket.emit("finale_repetition_stop", {});
+    _finaleRepetitionForceStopLocal();
+    updateFinaleStatus();
+  }
+  if (restartTraining) restartCurrentFinale();
+}
+
+// "Rejouer cette ligne" (résumé de fin de ligne, point 6) : relance
+// startFinaleRepetition() avec la même ligne mémorisée (finaleDemoLigneChoisie
+// inchangé) — reprend donc depuis la position de départ.
+function finaleRepetitionRejouer() {
+  _finaleRepetitionHideResume();
+  startFinaleRepetition();
+}
+
+// "Choisir une autre ligne" (résumé de fin de ligne, point 6) : sort de la
+// répétition (position actuelle conservée, "Ligne" reste choisissable) sans
+// recharger la finale — Alain choisit une autre ligne puis reclique sur
+// "Répétition guidée".
+function finaleRepetitionChoisirAutreLigne() {
+  _finaleRepetitionHideResume();
+  finaleRepetitionQuit(false);
+}
+
+function finaleRepetitionPasserEntrainementLibre() {
+  _finaleRepetitionHideResume();
+  finaleRepetitionQuit(true);
 }
 
 if (typeof socket !== "undefined") {
@@ -1198,23 +1481,19 @@ if (typeof socket !== "undefined") {
     finaleDemoActive = false;
     finaleFenAvantCoup = null;
     finaleMoveAwaitingFen = null;
+    _finaleRepetitionForceStopLocal();
+    if (data.position_posee) finaleCurrentInversee = false;
     _finaleCommentPending = false;
     if (_finaleCommentWait) { _finaleCommentWait.finish(); _finaleCommentWait = null; }
     finaleCampAlain = data.camp_alain === "noirs" ? "noirs" : "blancs";
     finaleKingRestrictedSquares = data.king_restricted_squares || [];
-    // Issue #166 : nouvelle finale/position chargée — le choix de ligne
-    // mémorisé pour la précédente n'a plus de sens, et la base de reprise
-    // d'une démonstration interrompue non plus.
+    // Issue #166 : nouvelle finale/position, choix de ligne mémorisé obsolète.
     finaleDemoLignes = data.lignes_demo || [];
     finaleDemoLigneChoisie = null;
     finaleDemoBaseFen = null;
     _finalePopulateDemoLigneSelect();
-    // Issue #164 : position posée (finale_start_position) ou finale de la
-    // bibliothèque (finale_start) — mêmes données reçues ci-dessus, seule
-    // l'origine diffère pour "Recommencer"/"Modifier la position"/
-    // "Enregistrer dans une liste" (finale_pose.js) et "Camps inversés"
-    // (sans effet pour une position posée, le camp étant déjà choisi
-    // directement dans le panneau de pose).
+    // Issue #164 : position posée ou finale de bibliothèque, mêmes données
+    // ci-dessus — seule l'origine diffère pour "Recommencer"/"Camps inversés".
     finaleCurrentIsPose = !!data.position_posee;
     const inverserCb = document.getElementById("finale-inverser-camps");
     if (inverserCb) {
@@ -1302,9 +1581,8 @@ if (typeof socket !== "undefined") {
     finaleAbandonne = false;
     finaleDemoActive = true;
     finaleDemoCoupsJoues = 0;
-    // Issue #162 : message fixe de source ("d'après un fichier PGN"/"jouée
-    // par Stockfish..."/"fichier PGN invalide..."), affiché par
-    // updateFinaleStatus tant que la démonstration reste active.
+    _finaleRepetitionForceStopLocal();
+    // Issue #162 : message fixe de source, affiché par updateFinaleStatus.
     finaleDemoSourceMessage = data.demo_source_message || null;
     finaleCampAlain = data.camp_alain === "noirs" ? "noirs" : "blancs";
     finaleKingRestrictedSquares = data.king_restricted_squares || [];
@@ -1612,6 +1890,161 @@ if (typeof socket !== "undefined") {
     if (!finaleActive || !finaleGame || !data) return;
     if (data.fen !== finaleGame.fen()) return;
     finaleKingRestrictedSquares = data.king_restricted_squares || [];
+    renderFinaleBoard();
+  });
+
+  // ── Issue #171 : mode "Répétition guidée" ─────────────────────────────
+
+  socket.on("finale_repetition_started", (data) => {
+    finaleWaiting = false;
+    if (!data || !data.fen) return;
+    finaleGame      = new Chess(data.fen);
+    finaleActive    = true;
+    finaleSelected  = null;
+    finaleGameOver  = false;
+    finaleAbandonne = false;
+    finaleDemoActive = false;
+    finaleFenAvantCoup = null;
+    finaleMoveAwaitingFen = null;
+    _finaleCommentPending = false;
+    if (_finaleCommentWait) { _finaleCommentWait.finish(); _finaleCommentWait = null; }
+    finaleCampAlain = data.camp_alain === "noirs" ? "noirs" : "blancs";
+    finaleKingRestrictedSquares = data.king_restricted_squares || [];
+    _finaleUpdateDemoComment(data.commentaire_info);
+    _finaleClearHintEtCoupDu();
+    _finaleResetMoveAnalysis();
+    updateFinaleDemoNextButton();
+    updateFinaleDemoPrevButton();
+    updateFinaleDemoToggleButton();
+    updateFinaleReculerButton();
+    updateFinaleRepetitionControlsVisibility();
+    setActiveMode("finale");
+
+    _finaleSetStatement(data.nom, data.description, finaleCampAlain);
+
+    _boardFlipped = (finaleCampAlain === "noirs");
+    buildBoard();
+    applyFinaleHachuresClass();
+    const boardEl = document.getElementById("board");
+    if (boardEl) boardEl.onclick = onFinaleBoardClick;
+
+    let lastFrom = null, lastTo = null;
+    if (data.coup_ouverture) {
+      lastFrom = data.coup_ouverture.slice(0, 2);
+      lastTo   = data.coup_ouverture.slice(2, 4);
+    }
+    renderFinaleBoard(lastFrom, lastTo);
+    updateFinaleStatus();
+
+    const titreLigne = data.ligne_titre ? ` (${data.ligne_titre})` : "";
+    _coachRenderBubble(
+      "assistant",
+      `Répétition guidée${titreLigne} — trouvez le coup de la recette à chaque tour.`,
+      false, "coach-bubble-announce", null, { mode_origine: "finales" },
+    );
+  });
+
+  // Coup d'Alain accepté (correspond à la recette) — voir app.py
+  // on_finale_repetition_move. Reprend la même zone de commentaire que la
+  // démonstration (_finaleUpdateDemoComment) pour afficher le "pourquoi" du
+  // coup venant d'être joué (point 3 de l'issue).
+  socket.on("finale_repetition_move", (data) => {
+    finaleWaiting = false;
+    if (!finaleActive || !finaleRepetitionActive || !finaleGame || !data) return;
+    if (finaleMoveAwaitingFen === null) return;
+    finaleMoveAwaitingFen = null;
+
+    finaleKingRestrictedSquares = data.king_restricted_squares || [];
+    if (typeof data.erreurs === "number") finaleRepetitionErreurs = data.erreurs;
+    _finaleUpdateDemoComment(data.commentaire_info);
+
+    if (data.uci) {
+      const move = finaleGame.move({
+        from: data.uci.slice(0, 2), to: data.uci.slice(2, 4), promotion: data.uci.slice(4, 5) || "q",
+      });
+      if (move) renderFinaleBoard(move.from, move.to);
+    } else {
+      renderFinaleBoard();
+    }
+
+    if (data.game_over || data.fin_de_ligne) {
+      finaleGameOver = true;
+      const statusEl = document.getElementById("finale-status");
+      if (statusEl) {
+        statusEl.textContent = (data.game_over_info && data.game_over_info.message) || "Fin de la ligne de répétition.";
+      }
+      showGameOverBanner(
+        data.game_over_info || { gagnant: null, message: "Fin de la ligne de répétition." },
+        finaleCampAlain,
+      );
+      _finaleRepetitionShowResume(data.resume);
+      updateFinaleReculerButton();
+      if (typeof updateSharedControlBar === "function") updateSharedControlBar();
+      return;
+    }
+    updateFinaleStatus();
+    updateFinaleReculerButton();
+  });
+
+  // Coup d'Alain refusé (hors recette, point 4 de l'issue) : le serveur n'a
+  // rien changé côté position (le curseur de la ligne reste en place) —
+  // c'est ici que le coup joué OPTIMISTEMENT côté client (onFinaleBoardClick)
+  // est repris, en réutilisant le cœur commun du retour en arrière
+  // (_finaleApplyRevert) avec les mêmes garanties (aides remises à zéro,
+  // réponse périmée ignorée via finaleMoveAwaitingFen).
+  socket.on("finale_repetition_refus", (data) => {
+    finaleWaiting = false;
+    if (!finaleActive || !finaleRepetitionActive || !finaleGame || !data) return;
+    if (finaleMoveAwaitingFen === null) return;
+    finaleMoveAwaitingFen = null;
+
+    if (typeof data.erreurs === "number") finaleRepetitionErreurs = data.erreurs;
+    finaleKingRestrictedSquares = data.king_restricted_squares || [];
+
+    const nbPliesAvant = finaleGame.history().length - 1;
+    _finaleRepetitionSuppressNextRevertComment = true;
+    _finaleApplyRevert(nbPliesAvant);
+
+    let message = "Ce n'est pas le coup de la recette.";
+    if (data.verdict === "aussi_valable") {
+      message += " Ton coup est aussi valable, mais la recette joue autre chose ici.";
+    } else if (data.verdict === "moins_bon") {
+      message += " Ton coup est moins bon.";
+    }
+    const statusEl = document.getElementById("finale-status");
+    if (statusEl) statusEl.textContent = message;
+    if (data.commentaire_recette) {
+      _finaleUpdateDemoComment({ commentaire: data.commentaire_recette, coup: null });
+    }
+  });
+
+  // Bouton "Montrer le coup de la recette" (point 5 de l'issue) — mêmes
+  // garde-fous que finale_hint_response (position périmée ignorée).
+  socket.on("finale_repetition_hint_response", (data) => {
+    if (!finaleRepetitionActive || !finaleGame || !data) return;
+    if (data.fen !== finaleGame.fen()) return;
+    if (!data.disponible || !data.uci) return;
+    finaleRepetitionMoveUci = data.uci;
+    finaleRepetitionMoveSan = data.san;
+    if (typeof data.aides === "number") finaleRepetitionAides = data.aides;
+    renderFinaleBoard();
+    updateFinaleStatus();
+  });
+
+  // Resynchronisation du curseur de la ligne après un retour en arrière
+  // (point 8 de l'issue) — voir app.py on_finale_repetition_revert. Le
+  // commentaire de la position reprise n'est affiché que si ce retour n'a
+  // pas été déclenché par un refus (déjà affiché son propre message/
+  // commentaire explicatif, voir finale_repetition_refus ci-dessus).
+  socket.on("finale_repetition_revert_response", (data) => {
+    if (!finaleActive || !finaleRepetitionActive || !finaleGame || !data) return;
+    if (data.fen !== finaleGame.fen()) return;
+    finaleKingRestrictedSquares = data.king_restricted_squares || [];
+    if (_finaleRepetitionSuppressNextRevertComment) {
+      _finaleRepetitionSuppressNextRevertComment = false;
+    } else {
+      _finaleUpdateDemoComment(data.commentaire_info);
+    }
     renderFinaleBoard();
   });
 

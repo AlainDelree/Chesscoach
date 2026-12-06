@@ -2266,6 +2266,30 @@
                 <button type="button" id="finale-demo-prev-btn" onclick="finaleDemoPrev()" style="display:none;">Coup précédent</button>
                 <button type="button" id="finale-demo-next-btn" onclick="finaleDemoNext()" style="display:none;">Coup suivant</button>
               </div>
+              <!-- "Répétition guidée" (issue #171) : rejoue la ligne de
+                   démonstration choisie dans le menu "Ligne" ci-dessus en
+                   exigeant qu'Alain trouve lui-même le coup de la recette —
+                   visible seulement en mode finale (pas en démonstration),
+                   grisé tant qu'aucune ligne valide n'existe pour cette
+                   position ou que "Camps inversés" est cochée (la recette
+                   est écrite pour un seul camp) — voir
+                   updateFinaleRepetitionButton(), finales.js. -->
+              <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-top:6px;">
+                <button type="button" id="finale-repetition-start-btn" onclick="startFinaleRepetition()" style="display:none;">Répétition guidée</button>
+                <button type="button" id="finale-repetition-quit-btn" onclick="finaleRepetitionQuit(false)" style="display:none;">Quitter la répétition</button>
+                <button type="button" id="finale-repetition-show-move-btn" onclick="finaleRepetitionShowRecetteMove()" style="display:none;">Montrer le coup de la recette</button>
+              </div>
+              <div id="finale-repetition-aide" style="display:none; font-size:0.78rem; color:var(--cc-text-muted); margin-top:2px;"></div>
+              <!-- Résumé de fin de ligne (point 6 de l'issue) : masqué tant
+                   qu'aucune répétition n'est terminée. -->
+              <div id="finale-repetition-resume-panel" style="display:none; flex-direction:column; gap:6px; margin-top:6px; padding:8px; border:1px solid var(--cc-border, #555); border-radius:6px;">
+                <div id="finale-repetition-resume-texte" style="font-size:0.84rem;"></div>
+                <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+                  <button type="button" onclick="finaleRepetitionRejouer()">Rejouer cette ligne</button>
+                  <button type="button" onclick="finaleRepetitionChoisirAutreLigne()">Choisir une autre ligne</button>
+                  <button type="button" onclick="finaleRepetitionPasserEntrainementLibre()">Passer à l'entraînement libre contre l'adversaire</button>
+                </div>
+              </div>
             </div>
 
             <!-- Groupe "Ajouter une position" (point 4 de l'issue) : regroupe
@@ -2387,6 +2411,11 @@
               <div id="finale-aide-controls">
                 <label><input type="checkbox" id="finale-afficher-hachures" checked onchange="onFinaleHachuresChange()"> Hachures</label>
                 <label><input type="checkbox" id="finale-afficher-indice" onchange="onFinaleIndiceChange()"> Indice : coup à jouer</label>
+                <!-- Issue #171, point 5 : grisée pendant la répétition
+                     guidée (comparerait au coup Stockfish, pas à la
+                     recette) — voir updateFinaleRepetitionControlsVisibility(),
+                     finales.js. -->
+                <div id="finale-repetition-indice-aide" style="display:none; font-size:0.78rem; color:var(--cc-text-muted); margin:-0.2rem 0 0.3rem 1.6rem;">Indisponible pendant la répétition guidée (comparerait à Stockfish, pas à la recette).</div>
                 <label><input type="checkbox" id="finale-afficher-coup-du" onchange="onFinaleCoupDuChange()"> Montrer le coup que j'aurais dû jouer</label>
                 <label><input type="checkbox" id="finale-adversaire-varie" onchange="onFinaleAdversaireVarieChange()"> Adversaire varié</label>
                 <div style="font-size:0.78rem; color:var(--cc-text-muted); margin:-0.2rem 0 0.3rem 1.6rem;">l'adversaire varie ses défenses</div>

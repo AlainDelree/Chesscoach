@@ -65,6 +65,14 @@ mécanisme. C'est Alain qui dépose les PGN, finale par finale, plus tard.
   n'affecte que l'affichage, jamais la validité de la ligne. Les
   commentaires des variantes (toujours ignorées, voir plus haut) ne sont
   jamais lus.
+- **Réutilisés par la « Répétition guidée » (issue #171)** : ces mêmes
+  fichiers servent aussi au mode « Répétition guidée » (voir
+  `docs/contexte/finales.md`), où Alain doit retrouver lui-même chaque
+  coup de la ligne — les commentaires y servent alors d'EXPLICATION après
+  un coup correct, et aussi d'indice (affiché à la place du coup lui-même)
+  quand un coup hors recette est refusé. Aucun format supplémentaire à
+  prévoir : un fichier déjà valide pour la démonstration l'est aussi pour
+  la répétition guidée.
 
 ## Association à une finale
 

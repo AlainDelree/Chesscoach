@@ -358,6 +358,109 @@ palette/FEN avec le mode "Poser une position" DE CETTE FICHE (voir plus
 bas) — son propre comportement (validation `editor_validate`, pas de
 démarrage de partie) reste inchangé.
 
+## Répétition guidée (issue #171)
+
+Entraînement interactif qui rejoue une ligne de démonstration (voir
+"Source des coups de la démonstration"/"Choix de la ligne" ci-dessus,
+`finale_demos.py` RÉUTILISÉ TEL QUEL) en exigeant à chaque tour d'Alain
+EXACTEMENT le coup de la recette — distinct de la démonstration (qui ne
+fait que montrer les coups) et de l'entraînement normal (qui accepte tout
+coup légal et laisse Stockfish/`finale_adversaire_varie` répondre).
+
+**Démarrage** (`finale_repetition_start`/`on_finale_repetition_start`) :
+bouton "Répétition guidée" dans le groupe "Démonstration"
+(`#finale-repetition-start-btn`, `updateFinaleRepetitionButton` côté
+client), actif UNIQUEMENT s'il existe au moins une ligne PGN valide pour
+la position courante (même liste que le menu « Ligne » de la
+démonstration, `finaleDemoLigneChoisie` réutilisé pour présélectionner le
+fichier) ET hors démonstration ET hors "Camps inversés" (case cochée →
+bouton désactivé avec explication brève, la recette n'étant écrite que
+pour un camp). Toujours une PARTIE NEUVE depuis la position de départ
+RÉELLE de la finale (jamais depuis une position déjà avancée) ; si cette
+position a le trait à l'adversaire (camp d'Alain au second coup), le
+premier coup de la ligne est auto-joué immédiatement avant la première
+réponse d'Alain.
+
+**Conception sans état serveur persistant** : contrairement à la
+démonstration (`_finale_demo_board`, mutable), la répétition ne garde
+qu'un curseur (`_finale_repetition_cursor`) et la position de départ
+(`_finale_repetition_board_depart`) ; la position à un curseur donné est
+TOUJOURS recalculée par rejeu depuis le départ
+(`_finale_repetition_board_a(cursor)`), jamais stockée. Choix délibéré :
+rend la resynchronisation après "Reculer d'un coup complet" (voir
+plus bas) trivialement correcte, au prix négligeable d'un rejeu (lignes
+toujours courtes).
+
+**Coup d'Alain** (`finale_repetition_move`) : accepté UNIQUEMENT s'il
+correspond exactement au coup suivant de la ligne — jamais une
+comparaison avec Stockfish/les tables, jamais un autre coup "aussi bon"
+accepté silencieusement. Correct : l'adversaire rejoue le coup suivant de
+la ligne (jamais calculé par le moteur), le commentaire PGN de ce coup
+(s'il existe) s'affiche dans la MÊME zone que la démonstration
+(`#finale-demo-comment`, `_finale_repetition_comment_info`, texte brut
+uniquement). Plateau, historique, hachures et ligne d'état fonctionnent
+comme en entraînement normal.
+
+**Refus et nouvelle tentative** : un coup hors recette est refusé et
+automatiquement annulé (réutilise le cœur de retour partagé avec
+"Reculer d'un coup complet" — aides remises à zéro, réponses périmées
+ignorées, mêmes garanties que le retour normal) ; le compteur d'erreurs
+de la répétition en cours est incrémenté. Message toujours "Ce n'est pas
+le coup de la recette", complété si disponible par le commentaire PGN du
+coup ATTENDU (jamais le coup lui-même en clair) comme indice explicatif.
+Un second texte est ajouté SEULEMENT quand une analyse fiable existe :
+- dans le périmètre des tables Syzygy (voir "Verdict technique"
+  ci-dessus), le coup joué est "aussi valable" si son résultat théorique
+  ET sa distance DTZ sont identiques ou meilleurs que ceux du coup de la
+  recette (`syzygy_tables.distances_dtz_coups_preservant_resultat`,
+  réutilisé tel quel) ; sinon "moins bon".
+- hors périmètre des tables, repli sur une comparaison Stockfish (coup
+  joué contre coup de la recette, évaluation de la position résultante du
+  point de vue du camp qui vient de jouer, `DEPTH_EXERCICE_TEMPS_REEL`) :
+  "aussi valable" si l'écart ne dépasse pas
+  `config.FINALE_REPETITION_MARGE_CP` (30 cp, marge distincte de celle de
+  "Adversaire varié" ci-dessus bien que du même ordre de grandeur) sinon
+  "moins bon".
+- si ni l'un ni l'autre n'est disponible (Stockfish indisponible ET hors
+  tables), AUCUN verdict n'est ajouté — jamais de verdict inventé, seul
+  le message de base "Ce n'est pas le coup de la recette" est affiché.
+
+**Aides** : "Montrer le coup de la recette" révèle le coup attendu en
+bleu (mêmes classes `finale-hint-from`/`finale-hint-to` que l'indice
+normal) et sa notation sur la ligne d'état, et compte dans le total
+d'aides du résumé final. La case "Indice : coup à jouer" est grisée
+pendant la répétition avec une explication brève (`#finale-repetition-
+indice-aide`) — elle comparerait au coup de Stockfish, pas à celui de la
+recette, et reste donc inutilisable ici. "Hachures" et "Montrer le coup
+que j'aurais dû jouer" restent disponibles tels quels ; ce dernier ne
+s'affiche jamais pour un coup refusé (il n'y a alors pas de coup joué à
+analyser).
+
+**Fin de ligne et sortie** : à la fin de la ligne, un résumé (nombre de
+coups, d'erreurs, d'aides utilisées, ligne effectivement jouée en SAN)
+s'affiche avec trois actions : "Rejouer cette ligne" (même ligne depuis le
+départ), "Choisir une autre ligne" (retour au menu « Ligne »),
+"Passer à l'entraînement libre contre l'adversaire" (reprend l'entraînement
+normal depuis le DÉBUT de la finale). Un mat réel qui termine la ligne est
+traité exactement comme une fin de partie normale. "Quitter la
+répétition" à tout moment rend la main à l'entraînement normal depuis la
+position COURANTE (pas le début). "Abandonner", "Recommencer cette
+finale" et le changement de finale arrêtent proprement la répétition.
+Jamais disponible en démonstration ni pour une finale sans ligne PGN.
+
+**Retour en arrière** ("Reculer d'un coup complet") : reste utilisable
+pendant la répétition ; le curseur interne est resynchronisé sur la
+position atteinte (`_finale_repetition_board_a` recalculée depuis cette
+position) — refus clair (`finale_repetition_desynchronisee`) si la
+position reçue du client ne correspond à aucun curseur valide.
+
+**Aucun appel LLM/coach dans ce mode** : tous les messages/commentaires
+viennent du programme ou du fichier PGN, insérés en texte brut
+(`textContent`, jamais interprété en HTML) — même garantie que les
+commentaires de démonstration ci-dessus. Aucun résultat n'est persisté
+après un rechargement de page (pas de `localStorage`/base de données pour
+la progression de ce mode).
+
 ## Import PGN (issue #163)
 
 Bouton "Importer un PGN" (`#finale-extra-controls`) : fichier choisi sur
