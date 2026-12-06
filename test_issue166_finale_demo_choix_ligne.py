@@ -481,7 +481,10 @@ class TestFinaleDemoChoixLigneClientStatique(unittest.TestCase):
     def test_finale_demo_started_transmet_lignes_et_fichier_choisi(self):
         start = self.finales_js.find('socket.on("finale_demo_started", (data)')
         self.assertGreater(start, -1)
-        bloc = self.finales_js[start:start + 2000]
+        # Fenêtre élargie à 2300 caractères (issue #174 : quelques lignes
+        # ajoutées plus haut dans ce même gestionnaire ont repoussé
+        # data.lignes_demo au-delà des 2000 caractères d'origine).
+        bloc = self.finales_js[start:start + 2300]
         self.assertIn("data.lignes_demo", bloc)
         self.assertIn("data.ligne_demo_fichier", bloc)
 

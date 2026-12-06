@@ -324,17 +324,11 @@ def index():
     )
 
 
-def _game_over_info(board: chess.Board) -> dict | None:
-    """Détection fiable de fin de partie (issue #11), à partir de l'état réel
-    du plateau reconstruit pour cet appel — jamais d'état mis en cache côté
-    serveur qui pourrait devenir obsolète. `claim_draw=True` couvre aussi les
-    nulles revendicables (répétition, règle des 50 coups), pas seulement le
-    pat/mat/matériel insuffisant.
-
-    Retourne None si la partie continue, sinon
-    {"gagnant": "blancs"|"noirs"|None, "message": <texte prêt à afficher>}.
-    """
-    outcome = board.outcome(claim_draw=True)
+def _format_game_over_outcome(outcome: chess.Outcome | None) -> dict | None:
+    """Formate un chess.Outcome (ou None) en
+    {"gagnant": "blancs"|"noirs"|None, "message": <texte prêt à afficher>},
+    ou None si la partie continue — factorisé entre _game_over_info et
+    _finale_jeu_game_over_info (issue #174)."""
     if outcome is None:
         return None
     if outcome.winner is True:
@@ -343,7 +337,46 @@ def _game_over_info(board: chess.Board) -> dict | None:
         return {"gagnant": "noirs", "message": "Échec et mat — les Noirs gagnent la partie."}
     if outcome.termination == chess.Termination.STALEMATE:
         return {"gagnant": None, "message": "Pat — partie nulle."}
+    if outcome.termination == chess.Termination.SEVENTYFIVE_MOVES:
+        return {"gagnant": None, "message": "Nulle d'office : 75 coups sans prise ni coup de pion — partie nulle."}
     return {"gagnant": None, "message": "Partie nulle."}
+
+
+def _game_over_info(board: chess.Board) -> dict | None:
+    """Détection fiable de fin de partie (issue #11), à partir de l'état réel
+    du plateau reconstruit pour cet appel — jamais d'état mis en cache côté
+    serveur qui pourrait devenir obsolète. `claim_draw=True` couvre aussi les
+    nulles revendicables (répétition, règle des 50 coups), pas seulement le
+    pat/mat/matériel insuffisant.
+
+    Comportement INCHANGÉ (issue #174) : reste utilisé par tous les modes
+    hors "Travail de finales" (libre/pédagogique/ouverture/exercice) ainsi
+    que par la démonstration de finale (_finale_demo_game_over_info), pour
+    qui la règle des 50 coups reste une nulle automatique comme avant — voir
+    _finale_jeu_game_over_info ci-dessous pour le jeu normal en mode finale,
+    seul concerné par la correction de l'issue #174 (docs/contexte/
+    finales.md)."""
+    return _format_game_over_outcome(board.outcome(claim_draw=True))
+
+
+def _finale_jeu_game_over_info(board: chess.Board) -> dict | None:
+    """Fin de partie en jeu normal de finale (issue #174) : _game_over_info
+    ci-dessus déclarait la partie nulle dès le 50e coup sans prise ni coup de
+    pion (chess.Board.outcome(claim_draw=True) traite la règle des 50 coups
+    comme automatique, alors qu'elle n'est que RÉCLAMABLE) — Alain veut
+    qu'elle ne le soit qu'au 75e (is_seventyfive_moves, automatique quel que
+    soit claim_draw) ; la proposition de nulle au 50e coup est gérée à part,
+    côté client (voir docs/contexte/finales.md et _finaleVerifierRegle50Coups,
+    static/finales.js), à partir du compteur de la FEN envoyée ici — jamais
+    comme fin de partie serveur. La répétition de position reste détectée
+    comme avant (can_claim_threefold_repetition), hors périmètre de cette
+    issue. Utilisé par le jeu normal/les positions posées ou importées/la
+    répétition guidée — PAS par la démonstration (_finale_demo_game_over_info,
+    inchangée, "aucune modification" explicitement demandé par l'issue)."""
+    outcome = board.outcome(claim_draw=False)
+    if outcome is None and board.can_claim_threefold_repetition():
+        outcome = chess.Outcome(chess.Termination.THREEFOLD_REPETITION, None)
+    return _format_game_over_outcome(outcome)
 
 
 def _finale_restricted_king_squares(board: chess.Board, camp_perdant_color: bool | None) -> list[str]:
@@ -366,6 +399,17 @@ def _finale_restricted_king_squares(board: chess.Board, camp_perdant_color: bool
         elif board.is_attacked_by(not camp_perdant_color, sq):
             restricted.append(chess.square_name(sq))
     return restricted
+
+
+def _finale_camp_perdant_str(camp_perdant_color: bool | None) -> str | None:
+    """Convertit _finale_camp_perdant (bool python-chess) en "blancs"/"noirs"
+    pour le client (issue #174, point 2/3) : le client compare ce champ à
+    camp_alain pour savoir si c'est lui ou l'ordinateur qui défend (a
+    intérêt à la nulle), et donc si l'ordinateur doit proposer la nulle au
+    50e coup ou seulement rappeler la règle (docs/contexte/finales.md)."""
+    if camp_perdant_color is None:
+        return None
+    return "blancs" if camp_perdant_color == chess.WHITE else "noirs"
 
 
 def _eval_blancs_apres(board: chess.Board, depth: int = 8) -> tuple[int | None, int | None]:
@@ -4498,8 +4542,11 @@ def _finale_pgn_import_charger_partie_validee(data) -> tuple:
 def _verifier_position_depart_finale(board: chess.Board, camp_alain: str) -> dict:
     """Vérifie une position avant de l'utiliser comme départ d'une entrée de
     la bibliothèque de finales (issue #163, point 4) : fin de partie
-    immédiate (_game_over_info, inchangé), puis verdict Syzygy ou, hors de
-    son périmètre, estimation Stockfish — DU POINT DE VUE du camp d'Alain.
+    immédiate (_finale_jeu_game_over_info, issue #174 — pas de nulle
+    automatique dès 50 coups sans prise ni coup de pion pour une position de
+    départ posée/importée avec un tel compteur), puis verdict Syzygy ou,
+    hors de son périmètre, estimation Stockfish — DU POINT DE VUE du camp
+    d'Alain.
 
     Écrite comme fonction autonome plutôt qu'en ligne dans
     on_finale_pgn_import_check_depart/on_finale_pgn_import_save, pour
@@ -4515,7 +4562,7 @@ def _verifier_position_depart_finale(board: chess.Board, camp_alain: str) -> dic
     seulement pour "nulle"/"perdant", jamais pour "gagnant" ou verdict
     indéterminé (None, Syzygy et Stockfish tous deux indisponibles)."""
     camp_alain_color = chess.WHITE if camp_alain == "blancs" else chess.BLACK
-    game_over = _game_over_info(board)
+    game_over = _finale_jeu_game_over_info(board)
     verdict = None
     source = "indisponible"
 
@@ -4925,6 +4972,9 @@ def on_finale_start_position(data):
     emit("finale_started", {
         "fen": board.fen(),
         "camp_alain": _finale_camp_alain,
+        # Issue #174 : qui défend (a intérêt à la nulle) — voir
+        # _finale_camp_perdant_str.
+        "camp_perdant": _finale_camp_perdant_str(_finale_camp_perdant),
         "nom": _finale_nom,
         "description": _finale_description,
         "coup_ouverture": coup_ouverture,
@@ -4987,6 +5037,9 @@ def on_finale_start(data):
     emit("finale_started", {
         "fen": board.fen(),
         "camp_alain": _finale_camp_alain,
+        # Issue #174 : qui défend (a intérêt à la nulle) — voir
+        # _finale_camp_perdant_str.
+        "camp_perdant": _finale_camp_perdant_str(_finale_camp_perdant),
         "nom": _finale_nom,
         "description": _finale_description,
         "coup_ouverture": coup_ouverture,
@@ -5275,15 +5328,19 @@ def on_finale_demo_stop(_data):
     _finale_demo_pgn_comments = []
     _finale_demo_pgn_labels = []
 
+    # Issue #174 : la démonstration elle-même reste inchangée
+    # (_finale_demo_game_over_info), mais à partir d'ici la partie reprend en
+    # jeu normal — _finale_jeu_game_over_info (pas de nulle automatique à 50
+    # coups sans prise ni coup de pion).
     camp_alain_color = chess.WHITE if _finale_camp_alain == "blancs" else chess.BLACK
-    game_over_info = _game_over_info(board)
+    game_over_info = _finale_jeu_game_over_info(board)
     move_uci = None
     if game_over_info is None and board.turn != camp_alain_color:
         move = engine_manager.get_move_finales(board, think_time=0.5)
         if move:
             board.push(move)
             move_uci = move.uci()
-            game_over_info = _game_over_info(board)
+            game_over_info = _finale_jeu_game_over_info(board)
 
     emit("finale_demo_stopped", {
         "fen": board.fen(),
@@ -5466,7 +5523,14 @@ def on_finale_move(data):
     # Réponse automatique de l'adversaire à pleine force, sans plafond Elo
     # (issue #32 — instance dédiée get_move_finales, séparée du moteur
     # Elo limité du bouton "Coup Stockfish"/mode partie libre).
-    game_over_info = _game_over_info(board)
+    #
+    # Issue #174 : _finale_jeu_game_over_info plutôt que _game_over_info —
+    # la règle des 50 coups sans prise ni coup de pion n'est plus une nulle
+    # automatique ici (seulement réclamable dans les règles officielles ;
+    # côté client, l'ordinateur la PROPOSE à ce stade quand il défend, voir
+    # _finaleVerifierRegle50Coups dans static/finales.js et docs/contexte/
+    # finales.md) — seule la règle des 75 coups reste automatique.
+    game_over_info = _finale_jeu_game_over_info(board)
     stockfish_move_uci = None
     variante_adversaire = None
     if game_over_info is None:
@@ -5474,7 +5538,7 @@ def on_finale_move(data):
         if reply:
             board.push(reply)
             stockfish_move_uci = reply.uci()
-            game_over_info = _game_over_info(board)
+            game_over_info = _finale_jeu_game_over_info(board)
 
     emit("finale_stockfish_move", {
         "fen": board.fen(),
@@ -5658,6 +5722,9 @@ def on_finale_repetition_start(data):
     emit("finale_repetition_started", {
         "fen": board.fen(),
         "camp_alain": _finale_camp_alain,
+        # Issue #174 : qui défend (a intérêt à la nulle) — voir
+        # _finale_camp_perdant_str.
+        "camp_perdant": _finale_camp_perdant_str(_finale_camp_perdant),
         "nom": _finale_nom,
         "description": _finale_description,
         "coup_ouverture": coup_ouverture,
@@ -5738,14 +5805,16 @@ def on_finale_repetition_move(data):
     opponent_uci = None
     camp_alain_color = chess.WHITE if _finale_camp_alain == "blancs" else chess.BLACK
     ligne_terminee = _finale_repetition_cursor >= len(_finale_repetition_pgn_moves)
-    game_over_info = _game_over_info(board)
+    # Issue #174 : même correction qu'en jeu normal (_finale_jeu_game_over_info)
+    # — la répétition guidée reste du jeu normal de finale pour cette règle.
+    game_over_info = _finale_jeu_game_over_info(board)
     if game_over_info is None and not ligne_terminee and board.turn != camp_alain_color:
         coup_adversaire = _finale_repetition_pgn_moves[_finale_repetition_cursor]
         board.push(coup_adversaire)
         opponent_uci = coup_adversaire.uci()
         _finale_repetition_cursor += 1
         ligne_terminee = _finale_repetition_cursor >= len(_finale_repetition_pgn_moves)
-        game_over_info = _game_over_info(board)
+        game_over_info = _finale_jeu_game_over_info(board)
 
     fin_de_ligne = game_over_info is None and ligne_terminee
     resume = _finale_repetition_resume() if (game_over_info is not None or fin_de_ligne) else None

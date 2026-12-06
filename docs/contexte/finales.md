@@ -925,3 +925,90 @@ alors, ce qui est le comportement actuel du classificateur, pas un bug de
 l'aide "Montrer le coup que j'aurais dû jouer" elle-même (voir
 `test_issue160_finale_coup_du.py`, `TestFinaleCoupDuServeur`, qui le
 reproduit avec un vrai Stockfish).
+
+## Règle des 50/75 coups sans prise ni coup de pion (issue #174)
+
+**Piège d'avant cette issue** : `_game_over_info` (app.py) appelait
+`chess.Board.outcome(claim_draw=True)`, qui traite la règle des 50 coups
+(`can_claim_fifty_moves`) comme une nulle AUTOMATIQUE dès 100 demi-coups
+sans prise ni coup de pion — alors que dans les règles officielles, elle
+n'est que RÉCLAMABLE (la partie peut continuer jusqu'au 75e coup, où elle
+devient automatique, `is_seventyfive_moves`). Même piège côté client :
+`chess.js` (vendor, 0.10.3) traite `in_draw()` comme vrai dès 100
+demi-coups (`half_moves >= 100`), sans distinction réclamable/automatique.
+En finale technique, cette règle est essentielle (il faut mater avant le
+75e coup) — l'ancien comportement arrêtait la partie 25 coups trop tôt,
+sans possibilité de continuer.
+
+**Règle retenue** : Alain ne peut JAMAIS réclamer la nulle (aucun
+événement serveur ni bouton ne le permet — l'ordinateur refuse toute
+réclamation humaine, sans arbitre). L'ordinateur, lui, PEUT la proposer au
+50e coup, mais seulement quand c'est lui qui défend — camp qui n'a que son
+roi, `_finale_camp_perdant` (propriété FIXE de la définition, voir plus
+haut dans ce fichier) différent du camp qu'Alain contrôle réellement cette
+session (`_finale_camp_alain`, inversion possible via "Camps inversés").
+En "Camps inversés" (Alain défend), un simple rappel de la règle est
+affiché, sans proposition ni bouton — l'ordinateur n'a aucune raison de
+proposer une nulle qu'il n'a pas intérêt à obtenir. Pour une position
+posée/importée (pas de notion de "camp qui n'a que son roi") comme pour la
+répétition guidée (pas de "Camps inversés"), `_finale_camp_perdant` est
+simplement "le camp que ne contrôle pas Alain" : l'ordinateur y propose
+donc toujours. Dans tous les cas (proposition refusée ou simple rappel),
+la partie continue normalement jusqu'au 75e coup, où le serveur la déclare
+nulle d'office.
+
+**Serveur, seule source de vérité pour la fin de partie réelle**
+(`_finale_jeu_game_over_info`, app.py) : `board.outcome(claim_draw=False)`
+(checkmate/pat/matériel insuffisant/75 coups — automatiques quel que soit
+`claim_draw` — restent détectés immédiatement) complété par
+`can_claim_threefold_repetition` (comportement de la répétition de
+position volontairement INCHANGÉ, hors périmètre de cette issue). Utilisée
+par le jeu normal (`on_finale_move`), les positions posées/importées
+(`on_finale_start_position`, `_verifier_position_depart_finale` — partagée
+avec la pose et l'import PGN), "Répétition guidée" (`on_finale_repetition_
+move`) et la transition fin de démonstration → jeu normal (`on_finale_demo_
+stop`). `_game_over_info` elle-même (claim_draw=True, nulle automatique dès
+100 demi-coups) reste INCHANGÉE et continue de servir aux modes hors
+finale (libre/pédagogique/ouverture/exercice) ET à la démonstration de
+finale (`_finale_demo_game_over_info`) — "en démonstration, aucune
+modification" demandé par l'issue. Message dédié pour le 75e coup :
+"Nulle d'office : 75 coups sans prise ni coup de pion — partie nulle."
+
+**Proposition/rappel/compteur, entièrement côté client** (`static/
+finales.js`) : le serveur transmet seulement `camp_perdant` ("blancs"/
+"noirs", ajouté à `finale_started`/`finale_repetition_started`, à côté de
+`camp_alain` déjà transmis) — jamais le nombre de demi-coups ni une
+décision de proposer, lus/décidés côté client à partir du seul champ
+demi-coups de la FEN déjà reçue (`finaleGame.fen().split(" ")[4]`), seule
+source de vérité retenue pour cette règle d'affichage (choix le plus
+simple : éviter un aller-retour serveur dédié pour une règle purement
+indicative, jamais bloquante — la fin de partie réelle reste décidée par
+le serveur comme ci-dessus). `_finaleVerifierRegle50Coups()`, appelée
+depuis `updateFinaleStatus()` (donc après chaque coup, retour en arrière,
+ou position posée/importée) : affiche la boîte `#finale-nulle-propose`
+UNE SEULE FOIS par passage au-dessus de 100 demi-coups
+(`finaleCinquanteCoupsDecide`, remis à `false` dès que le compteur retombe
+sous 100 — après une prise/un coup de pion, y compris via un retour en
+arrière) ; message + boutons "Accepter la nulle"/"Refuser, continuer"
+(`finaleAccepterNulle`/`finaleRefuserNulle`) si l'ordinateur défend, simple
+rappel sans bouton sinon. "Accepter" déclare la partie nulle localement
+(même mécanisme que les autres fins de partie, `showGameOverBanner`,
+aucun aller-retour serveur nécessaire) ; "Refuser" masque juste la boîte,
+la partie continue normalement jusqu'au 75e coup (nulle d'office décidée
+par le serveur). Jamais affiché en démonstration (point 5 de l'issue).
+
+**Compteur affiché** dans la ligne d'état (`updateFinaleStatus`), à partir
+de 40 coups complets sans prise ni coup de pion : "Règle des 50 coups :
+43/50" (`Math.floor(demiCoups / 2)`, demi-coups toujours lus dans
+`finaleGame.fen()`) — tient compte nativement du compteur d'une position
+posée/importée (FEN de départ avec un compteur non nul) et d'un retour en
+arrière (`_finaleApplyRevert` reconstruit `finaleGame` par rejeu complet
+depuis la position de départ réelle, chess.js recalculant alors le
+compteur exact à chaque étape, vérifié par `TestChessJsCompteurDemiCoups`,
+`test_issue174_finale_regle_50_75_coups.py`).
+
+**Correction associée côté affichage** : `updateFinaleStatus` n'utilise
+plus `finaleGame.in_draw()` (qui aurait affiché "Partie nulle." dès 100
+demi-coups, le piège ci-dessus) pour le texte de nulle générique —
+remplacé par `insufficient_material()`/`in_threefold_repetition()`
+(comportement de ces deux cas volontairement INCHANGÉ).
