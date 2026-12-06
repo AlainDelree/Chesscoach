@@ -4245,6 +4245,12 @@ _finale_repetition_pgn_intro_comment: str | None = None
 _finale_repetition_cursor: int = 0
 _finale_repetition_erreurs: int = 0
 _finale_repetition_aides: int = 0
+# Étape 3 de l'issue #177 ("Répétition sans filet") : un coup hors recette
+# n'est alors plus annulé (comportement de l'étape 2 ci-dessus) mais
+# accepté, signalé, et la recette abandonnée — voir on_finale_repetition_move.
+# Lu une seule fois au démarrage (data["sans_filet"]) ; sans effet tant que
+# le coup d'Alain suit la recette (chemin identique aux deux étapes).
+_finale_repetition_sans_filet: bool = False
 
 # Messages fixes du programme (issue #162, point 5 ; titre de la ligne
 # ajouté par l'issue #166) — textes figés affichés côté client (ligne
@@ -5718,6 +5724,7 @@ def on_finale_repetition_start(data):
     global _finale_repetition_active, _finale_repetition_board_depart, _finale_repetition_pgn_moves
     global _finale_repetition_pgn_comments, _finale_repetition_pgn_labels, _finale_repetition_pgn_intro_comment
     global _finale_repetition_cursor, _finale_repetition_erreurs, _finale_repetition_aides
+    global _finale_repetition_sans_filet
 
     finale_id = (data or {}).get("id", "")
     entry = finales.get_finale_by_id(finale_id)
@@ -5771,6 +5778,9 @@ def on_finale_repetition_start(data):
     _finale_repetition_cursor = 0
     _finale_repetition_erreurs = 0
     _finale_repetition_aides = 0
+    # Issue #177, étape 3 : lu une seule fois ici, jamais remodifié en cours
+    # de route — voir on_finale_repetition_move.
+    _finale_repetition_sans_filet = bool((data or {}).get("sans_filet", False))
 
     camp_alain_color = chess.WHITE if camp_alain_def == "blancs" else chess.BLACK
     board = board_depart.copy()
@@ -5807,7 +5817,7 @@ def on_finale_repetition_move(data):
     RIEN côté serveur (le curseur reste en place) — c'est au client de
     reprendre la position (_finaleApplyRevert côté client, même cœur que le
     retour en arrière normal)."""
-    global _finale_repetition_cursor, _finale_repetition_erreurs
+    global _finale_repetition_cursor, _finale_repetition_erreurs, _finale_repetition_active
 
     if not _finale_repetition_active or _finale_repetition_pgn_moves is None \
             or _finale_repetition_board_depart is None:
@@ -5840,6 +5850,49 @@ def on_finale_repetition_move(data):
         return
 
     coup_recette = _finale_repetition_pgn_moves[_finale_repetition_cursor]
+
+    if move != coup_recette and _finale_repetition_sans_filet:
+        # Étape 3 de l'issue #177 ("Répétition sans filet") : contrairement
+        # à l'étape 2 ci-dessous, le coup n'est jamais annulé — il est
+        # accepté, l'écart est compté et la recette abandonnée
+        # (_finale_repetition_active = False) : la partie continue en
+        # entraînement ORDINAIRE depuis la position atteinte, avec la MÊME
+        # réponse automatique de l'adversaire que on_finale_move
+        # (_choisir_coup_adversaire_finale — Stockfish déterministe ou varié
+        # selon data["adversaire_varie"], jamais la ligne PGN). Aucun appel
+        # au LLM/au coach ici (point 9 de l'issue), ni à
+        # _evaluer_coup_hors_recette_finale (nuance réservée à l'étape 2).
+        _finale_repetition_erreurs += 1
+        coup_recette_san = board.san(coup_recette)
+        coup_joue_san = board.san(move)
+        nb_coups_suivis = _finale_repetition_cursor
+        _finale_repetition_active = False
+        board.push(move)
+        adversaire_varie = bool((data or {}).get("adversaire_varie", False))
+        game_over_info = _finale_jeu_game_over_info(board)
+        opponent_uci = None
+        if game_over_info is None:
+            reply, _variante = _choisir_coup_adversaire_finale(board, adversaire_varie)
+            if reply:
+                board.push(reply)
+                opponent_uci = reply.uci()
+                game_over_info = _finale_jeu_game_over_info(board)
+        emit("finale_repetition_sans_filet_ecart", {
+            "fen": board.fen(),
+            "uci": opponent_uci,
+            "coup_joue_san": coup_joue_san,
+            "coup_recette_uci": coup_recette.uci(),
+            "coup_recette_san": coup_recette_san,
+            "game_over": game_over_info is not None,
+            "game_over_info": game_over_info,
+            "king_restricted_squares": _finale_restricted_king_squares(board, _finale_camp_perdant),
+            "resume": {
+                "nb_coups_suivis": nb_coups_suivis,
+                "erreurs": _finale_repetition_erreurs,
+                "aides": _finale_repetition_aides,
+            },
+        })
+        return
 
     if move != coup_recette:
         _finale_repetition_erreurs += 1
