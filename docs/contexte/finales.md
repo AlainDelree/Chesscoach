@@ -404,7 +404,7 @@ finale, indépendante de qui la contrôle. Recalculées et renvoyées côté
 serveur à chaque nouvelle position (`finale_started`/`finale_stockfish_move`/
 `finale_demo_started`/`finale_demo_move`/`finale_demo_stopped`).
 
-**Démonstration** (issue #28/#29/#35/#36/#162) : un demi-coup à la fois
+**Démonstration** (issue #28/#29/#35/#36/#162/#184) : un demi-coup à la fois
 (`finale_demo_start`/`finale_demo_next`/`finale_demo_prev`/
 `finale_demo_stop`), plateau tenu côté serveur (`_finale_demo_board`, avec
 tout l'historique — nécessaire à la détection de nulle par répétition).
@@ -417,7 +417,9 @@ au code plutôt que sous `DATA_DIR` comme le reste des données, mais ses
 fichiers `*.pgn` eux-mêmes sont gitignorés comme données locales depuis
 l'issue #178 : seul `data/demos/README.md`, qui documente le format
 attendu, reste suivi par git) les fichiers `*.pgn` dont la position de départ
-correspond à celle de la finale (comparaison UNIQUEMENT sur la disposition
+correspond à la position de DÉPART de la finale (issue #184 — jamais une
+position déjà avancée, voir "Recettes toujours cherchées depuis la
+position de départ" plus bas ; comparaison UNIQUEMENT sur la disposition
 des pièces + le trait, compteurs de coups ignorés). Chaque ligne candidate
 est validée coup par coup avec python-chess DEPUIS la position de départ
 réelle de la démonstration (jamais depuis la FEN du fichier) ; illisible,
@@ -426,6 +428,33 @@ numéro du coup fautif), sans empêcher les autres lignes correspondantes
 d'être proposées. Aucun PGN n'est fourni par cette issue — Alain les
 dépose lui-même, finale par finale ; `data/finales.json` n'est jamais
 modifié pour cette association (aucune entrée à y ajouter).
+
+**Recettes toujours cherchées depuis la position de départ (issue #184)** :
+`_finale_fen_depart` (app.py) mémorise, une seule fois par
+`on_finale_start`/`on_finale_start_position` et AVANT tout coup d'ouverture
+automatique de l'adversaire, la position de DÉPART réelle de la finale/
+position posée actuellement active — `on_finale_demo_start`/
+`on_finale_repetition_start` (répétition guidée/sans filet) la relisent
+pour chercher une recette, jamais `data["fen"]` (la position affichée côté
+client, potentiellement déjà avancée par des coups joués et/ou une
+précédente démonstration). Avant cette issue, la recette se cherchait
+depuis la position COURANTE : rejouer "Recommencer l'étape" à l'étape 1
+après quelques coups ne retrouvait plus la recette (repli Stockfish à
+tort, "pas de PGN pour cette position"), les étapes 2/3 et le menu
+« Ligne » disparaissaient, et une finale où l'ordinateur joue le premier
+coup ne retrouvait JAMAIS sa recette (cherchée après ce coup d'ouverture).
+Les deux défauts sont corrigés par le même changement : la liste des
+lignes (`lignes_demo`, transmise par `finale_started`/`finale_demo_started`/
+`finale_demo_stopped`) et la disponibilité des étapes 1 à 3/du menu
+« Ligne » qui en dépendent côté client restent désormais IDENTIQUES
+pendant toute la partie, quels que soient les coups joués. Si une recette
+valide existe pour la position de départ, "Voir une démonstration"/
+"Recommencer l'étape" en repart TOUJOURS depuis là (ligne choisie
+conservée), abandonnant proprement toute partie en cours — sinon repli
+Stockfish inchangé, depuis la position courante transmise par le client.
+L'avertissement « Noirs en premier » du bouton "Ajouter une recette PGN"
+(`confirmer_trait_adversaire`) n'a donc plus lieu d'être : retiré sans
+remplacement (voir plus bas).
 
 **Choix de la ligne** (issue #166, `finale_demos.lister_lignes_demo`/
 `choisir_ligne_demo`) : `lister_lignes_demo(board)` renvoie TOUTES les
@@ -913,17 +942,17 @@ associées à l'ANCIENNE position sont listées avant confirmation
 (`recettes_orphelines`, jamais supprimées) pour qu'Alain sache qu'elles
 cesseront d'être trouvées pour cette finale.
 
-**Avertissement "Noirs en premier" (point 3 ter)** : tant que la
-démonstration/la répétition guidée cherchent une recette depuis la
-position COURANTE plutôt que la position de départ RÉELLE de la finale
-(limite connue, cas constaté par Alain avec roi + dame — voir "Source des
-coups de la démonstration" plus haut ; CORRIGER ce comportement est HORS
-PÉRIMÈTRE de cette issue, sujet d'une issue séparée), une recette dont la
-position de départ laisse le trait à l'adversaire ne sera jamais trouvée
-en pratique. Vérifié AVANT toute écriture (y compris un éventuel
-remplacement de position du point 3 bis — si Alain annule à cette étape,
-rien n'est modifié) : avertissement clair, enregistrement quand même
-possible via `confirmer_trait_adversaire`.
+**Avertissement "Noirs en premier" (point 3 ter) — retiré par l'issue
+#184** : avant cette issue, la démonstration/la répétition guidée
+cherchaient une recette depuis la position COURANTE plutôt que la
+position de départ RÉELLE de la finale (limite connue, cas constaté par
+Alain avec roi + dame), si bien qu'une recette dont la position de départ
+laissait le trait à l'adversaire n'était jamais trouvée en pratique —
+l'enregistrement déclenchait alors une confirmation
+(`confirmer_trait_adversaire`). La recherche se fait désormais TOUJOURS
+depuis la position de départ (voir "Recettes toujours cherchées depuis la
+position de départ" plus bas) : cette limite n'existe plus, la
+confirmation a été supprimée sans remplacement.
 
 **Nommage** (`finale_demo_add.nommer_fichier_demo`) : jamais le nom fourni
 par Alain (cette fonctionnalité n'expose d'ailleurs aucun champ "nom" côté

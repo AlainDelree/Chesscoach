@@ -112,7 +112,10 @@ function onFinaleDemoAddFileChange(event) {
   reader.readAsText(file);
 }
 
-// ── Enregistrement (points 3/3 bis/3 ter/4 de l'issue) ──────────────────
+// ── Enregistrement (points 3/3 bis/4 de l'issue — le point 3 ter,
+// avertissement "Noirs en premier", a été retiré par l'issue #184 : la
+// recette se cherche désormais depuis la position de départ, plus aucune
+// limite à signaler) ──────────────────
 
 function finaleDemoAddSave(confirmations) {
   confirmations = confirmations || {};
@@ -139,7 +142,6 @@ function finaleDemoAddSave(confirmations) {
     pgn: texte,
     confirmer_remplacement_position: !!confirmations.confirmer_remplacement_position,
     confirmer_verdict_nouvelle_position: !!confirmations.confirmer_verdict_nouvelle_position,
-    confirmer_trait_adversaire: !!confirmations.confirmer_trait_adversaire,
   });
 }
 
@@ -172,18 +174,6 @@ document.addEventListener("DOMContentLoaded", () => {
       if (confirm(data.message)) {
         finaleDemoAddSave({
           confirmer_remplacement_position: true, confirmer_verdict_nouvelle_position: true,
-        });
-      } else {
-        _finaleDemoAddSetStatus("Enregistrement annulé.");
-      }
-      return;
-    }
-    // Point 3 ter : la recette commence par un coup de l'adversaire.
-    if (data.error === "trait_adversaire") {
-      if (confirm(`${data.message}\n\nEnregistrer quand même ?`)) {
-        finaleDemoAddSave({
-          confirmer_remplacement_position: true, confirmer_verdict_nouvelle_position: true,
-          confirmer_trait_adversaire: true,
         });
       } else {
         _finaleDemoAddSetStatus("Enregistrement annulé.");

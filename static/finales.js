@@ -1337,11 +1337,12 @@ function startFinaleDemo() {
   if (statusEl) statusEl.textContent = "Chargement de la démonstration...";
   // Issue #36 : si une partie est déjà chargée pour cette finale (finaleGame
   // porte la position atteinte après d'éventuels coups joués par Alain et/ou
-  // une précédente démonstration), la transmettre au serveur pour que la
-  // démonstration reparte de là plutôt que de la position de départ de
-  // data/finales.json (voir app.py on_finale_demo_start). Rien n'est envoyé
-  // si aucune partie n'est encore en cours — le serveur retombe alors sur la
-  // FEN de départ, comportement inchangé.
+  // une précédente démonstration), la transmettre au serveur. Issue #184 :
+  // le serveur (on_finale_demo_start) n'utilise cette FEN que s'il n'existe
+  // AUCUNE recette valide pour la position de départ réelle — sinon il
+  // l'ignore et repart toujours de cette position de départ (ligne choisie
+  // conservée). Rien n'est envoyé si aucune partie n'est encore en cours —
+  // le serveur retombe alors sur la FEN de départ, comportement inchangé.
   const payload = {};
   if (id) payload.id = id;
   if (demonstrationDejaEnCours && finaleDemoBaseFen) {
@@ -2020,10 +2021,17 @@ function _finaleRepetitionForceStopLocal() {
 }
 
 // Lancement (point 2 de l'issue) : part TOUJOURS de la position de départ
-// de la finale/position posée actuellement chargée (jamais de la position
-// courante de finaleGame, contrairement à startFinaleDemo) — le serveur
-// résout lui-même la position de départ par id de bibliothèque, ou, pour
-// une position posée, à partir de la FEN transmise ici (_finaleStartFen()).
+// de la finale/position posée actuellement chargée, jamais de la position
+// courante de finaleGame — le serveur résout lui-même la position de
+// départ par id de bibliothèque, ou, pour une position posée, depuis
+// _finale_fen_depart (mémorisée serveur, issue #184) ; la FEN transmise
+// ici (_finaleStartFen()) ne sert plus que de repli défensif si jamais
+// elle était absente côté serveur. Depuis l'issue #184, startFinaleDemo()
+// a le même comportement dès qu'une recette valide existe pour la
+// position de départ (voir app.py on_finale_demo_start) — seule
+// différence restante : sans recette, startFinaleDemo() retombe sur
+// Stockfish depuis la position COURANTE, alors que la répétition guidée
+// n'a pas de repli (aucune ligne = erreur "finale_repetition_sans_ligne").
 function startFinaleRepetition() {
   const statusEl = document.getElementById("finale-status");
   if (!finaleActive) return;
@@ -2244,7 +2252,12 @@ if (typeof socket !== "undefined") {
     // départ côté serveur, ex. FEN client invalide) — sinon on garde
     // finaleGame tel quel pour préserver tout son historique réel de coups
     // (pgn/move, issue #33), qu'une reconstruction depuis une simple FEN
-    // effacerait.
+    // effacerait. Issue #184 : cette même comparaison couvre aussi le cas
+    // où une recette valide existe pour la position de DÉPART — le serveur
+    // y repart alors toujours depuis là (voir app.py on_finale_demo_start),
+    // ignorant data.fen transmis ci-dessous ; la position reçue diffère
+    // donc de celle envoyée, et finaleGame est reconstruit depuis le
+    // début de la recette, abandonnant proprement l'historique avancé.
     if (!finaleGame || finaleGame.fen() !== data.fen) {
       finaleGame = new Chess(data.fen);
       // Issue #160 : finaleGame vient d'être reconstruit depuis une simple

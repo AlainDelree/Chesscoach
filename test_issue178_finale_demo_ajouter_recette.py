@@ -322,20 +322,17 @@ class TestFinaleDemoAddServeur(unittest.TestCase):
         self.assertIn("numéro 1", rep["details"][0]["raison"])
         self.assertEqual(_lister_fichiers(self._demos_dir), [])
 
-    # -- Point 3 ter : trait à l'adversaire -----------------------------------
+    # -- Trait à l'adversaire (point 3 ter d'origine, retiré par l'issue
+    # #184 : la recette se cherche désormais depuis la position de départ,
+    # donc une recette qui commence par un coup de l'adversaire n'a plus
+    # besoin de confirmation — acceptée directement, comme n'importe quelle
+    # autre ligne valide) ---------------------------------------------------
 
-    def test_trait_adversaire_bloque_puis_confirme(self):
+    def test_recette_trait_adversaire_acceptee_directement(self):
         entry = self._ajouter_finale(FEN_ROI_PION_TRAIT_NOIR, "blancs")
         rep = self._save(finale_id=entry["id"], pgn=PGN_ROI_PION_TRAIT_NOIR_RECETTE)
-        self.assertEqual(rep["error"], "trait_adversaire")
-        self.assertEqual(_lister_fichiers(self._demos_dir), [])
-
-        rep2 = self._save(
-            finale_id=entry["id"], pgn=PGN_ROI_PION_TRAIT_NOIR_RECETTE,
-            confirmer_trait_adversaire=True,
-        )
-        self.assertNotIn("error", rep2)
-        self.assertEqual(rep2["nb_acceptees"], 1)
+        self.assertNotIn("error", rep)
+        self.assertEqual(rep["nb_acceptees"], 1)
         self.assertEqual(len(_lister_fichiers(self._demos_dir)), 1)
 
     # -- Point 3 bis : position de départ différente -------------------------
@@ -412,25 +409,16 @@ class TestFinaleDemoAddServeur(unittest.TestCase):
         )
 
         # Camp d'Alain "noirs" mais la nouvelle position a le trait aux
-        # Blancs : le remplacement accepté déclenche AUSSI l'avertissement
-        # "Noirs en premier" (point 3 ter) — les deux confirmations sont
-        # nécessaires, jamais combinées silencieusement.
+        # Blancs (l'adversaire pour ce camp) — depuis l'issue #184, cela ne
+        # déclenche plus de confirmation supplémentaire (voir
+        # test_recette_trait_adversaire_acceptee_directement ci-dessus) :
+        # le remplacement est effectif dès que les deux confirmations
+        # ci-dessus sont réunies.
         rep2 = self._save(
             finale_id=entry["id"], pgn=PGN_MAT_SIMPLE,
             confirmer_remplacement_position=True, confirmer_verdict_nouvelle_position=True,
         )
-        self.assertEqual(rep2["error"], "trait_adversaire")
-        self.assertEqual(
-            self.app_module.finales.get_finale_by_id(entry["id"])["fen"], FEN_ORIGINAL_AUTRE_FINALE,
-            "toujours rien de modifié tant que les deux confirmations ne sont pas réunies",
-        )
-
-        rep3 = self._save(
-            finale_id=entry["id"], pgn=PGN_MAT_SIMPLE,
-            confirmer_remplacement_position=True, confirmer_verdict_nouvelle_position=True,
-            confirmer_trait_adversaire=True,
-        )
-        self.assertNotIn("error", rep3)
+        self.assertNotIn("error", rep2)
         self.assertEqual(
             self.app_module.finales.get_finale_by_id(entry["id"])["fen"], FEN_MAT_SIMPLE,
         )
@@ -605,7 +593,7 @@ class TestFinaleDemoAddClientStatique(unittest.TestCase):
     def test_confirmations_cablees(self):
         start = self.js.find('socket.on("finale_demo_add_save_response"')
         bloc = self.js[start:]
-        for attendu in ("position_differente", "verdict_nouvelle_position", "trait_adversaire", "confirm("):
+        for attendu in ("position_differente", "verdict_nouvelle_position", "confirm("):
             self.assertIn(attendu, bloc)
 
     def test_disponibilite_appelee_depuis_finales_js(self):
