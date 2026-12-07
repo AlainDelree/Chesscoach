@@ -13,6 +13,7 @@ import ipaddress
 import json
 import logging
 import os
+import sys
 import threading
 import time
 import uuid
@@ -6449,10 +6450,24 @@ if __name__ == "__main__":
     # environnement sans navigateur/DISPLAY, vérification manuelle en
     # environnement agent) : avertissement, jamais une interruption du
     # serveur lui-même (qui tourne déjà dans le fil principal, ci-dessous).
+    #
+    # Ouverture CONDITIONNELLE (issue #185) : un lancement automatisé (CCL,
+    # tests, scripts) n'a ni entrée ni sortie standard reliées à un
+    # terminal — ouvrir quand même ouvrirait un onglet trompeur dans le
+    # vrai navigateur d'Alain sur un serveur de test éphémère.
+    # decider_ouverture_navigateur tranche (terminal interactif, sauf
+    # override explicite via config.NAVIGATEUR_FORCE) ; désactivée, on
+    # affiche simplement l'adresse, sans avertissement alarmant.
+    ouverture_voulue = ouverture_navigateur.decider_ouverture_navigateur(
+        config.NAVIGATEUR_FORCE, sys.stdin.isatty() and sys.stdout.isatty(),
+    )
     if not config.DEBUG_DEV or os.environ.get("WERKZEUG_RUN_MAIN") == "true":
-        ouverture_navigateur.lancer_ouverture_differee(
-            url_locale, "127.0.0.1", port, config.OUVERTURE_NAVIGATEUR_DELAI_MAX,
-        )
+        if ouverture_voulue:
+            ouverture_navigateur.lancer_ouverture_differee(
+                url_locale, "127.0.0.1", port, config.OUVERTURE_NAVIGATEUR_DELAI_MAX,
+            )
+        else:
+            logger.info(f"Navigateur non ouvert automatiquement : {url_locale}")
 
     socketio.run(app, host=host, port=port, debug=config.DEBUG_DEV,
                  use_reloader=config.DEBUG_DEV, allow_unsafe_werkzeug=True)
