@@ -310,6 +310,10 @@ function lancerPositionPosee(confirmerPosition) {
   _finalePoseStartDescription = description;
   _finalePoseStartHasard = false; // (issue #175) une pose manuelle n'est jamais un tirage au hasard
   _finalePoseSaveLastPosition();
+  // Issue #186, point 5 : ouverture explicite d'une position posée — même
+  // étape par défaut (première disponible) qu'un choix dans la liste
+  // "Finales"/"Mats", voir onFinaleSelectChange (finales.js).
+  _finaleEtapeAutoSelectPending = true;
 
   socket.emit("finale_start_position", { fen, camp_alain: campAlain, nom, description });
 }

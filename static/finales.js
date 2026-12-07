@@ -128,6 +128,15 @@ let finaleDemoSourceMessage = null;
 let finaleDemoLignes = [];
 let finaleDemoLigneChoisie = null;
 let finaleDemoBaseFen = null;
+// Issue #186 : lignes de démonstration de la finale/position RÉELLEMENT
+// choisie (bibliothèque ou posée/importée) — contrairement à
+// finaleDemoLignes ci-dessus, JAMAIS écrasée par un tirage au hasard
+// (socket.on("finale_started") ne la met à jour que si data.position_hasard
+// est faux). Sert de seule source pour _finaleEtapeDisponibilites() (étapes
+// 1 à 3) : la disponibilité de ces étapes ne doit jamais dépendre d'un
+// tirage au hasard fait auparavant sur cette même finale, voir
+// docs/contexte/finales.md.
+let finaleEtapeBaseDemoLignes = [];
 // Commentaire du PGN de démonstration (issue #169) : texte du "pourquoi" du
 // coup commenté par Alain dans le fichier, reçu dans finale_demo_started
 // (commentaire d'introduction)/finale_demo_move/finale_demo_prev_done
@@ -741,44 +750,46 @@ function _finaleEtapeStorageSet(n) {
   } catch (e) { /* repli silencieux, voir _finaleEtapeStorageGet */ }
 }
 
-// Disponibilité de chacune des 5 étapes pour la finale/position
-// ACTUELLEMENT chargée (point 4 de l'issue #177, causes distinguées par
-// l'issue #181 point 2) :
-//   1 — disponible dès qu'une finale/mat/position est chargé, SAUF une
-//       position tirée au hasard (même condition que le grisage réel de
-//       "Voir une démonstration", updateFinaleDemoToggleButton — jamais de
-//       repli Stockfish proposé pour une position sans aucun rapport avec
-//       la bibliothèque).
-//   2/3 — exigent au moins une ligne de démonstration VALIDE (même liste
-//       que le menu "Ligne"/le bouton "Répétition guidée" existant) — deux
-//       causes bien distinctes selon le type de position (voir raison23
+// Disponibilité de chacune des 5 étapes pour la FINALE/POSITION CHOISIE
+// (bibliothèque, ou posée/importée) — jamais pour un tirage au hasard fait
+// auparavant sur cette même finale (issue #186, voir docs/contexte/
+// finales.md, "Disponibilité des étapes 1 à 3" — avant cette issue, un
+// passage par l'étape 5 grisait durablement les étapes 1 à 3 sans aucun
+// moyen d'y revenir, la disponibilité se basant alors sur la position
+// HASARD actuellement affichée plutôt que sur la finale choisie) :
+//   1 — disponible dès qu'une finale/mat/position est chargé, y compris
+//       pendant un tirage au hasard : cliquer sur l'étape 1 recharge
+//       toujours d'abord la position de départ RÉELLE de la finale
+//       (onFinaleEtapeChange), jamais la position hasard elle-même.
+//   2/3 — exigent au moins une ligne de démonstration VALIDE pour la
+//       finale/position RÉELLEMENT choisie (finaleEtapeBaseDemoLignes,
+//       jamais finaleDemoLignes qui, lui, reflète la position tirée au
+//       hasard — toujours vide — tant qu'elle est affichée) — deux causes
+//       bien distinctes selon le type de position (voir raison23
 //       ci-dessous, jamais le même message pour les deux : une position
-//       posée/importée/tirée au hasard a toujours une recette qui "part
-//       d'une position précise", ce n'est pas la finale qui "n'a pas de
-//       recette").
+//       posée/importée a toujours une recette qui "part d'une position
+//       précise", ce n'est pas la finale qui "n'a pas de recette").
 //   4 — toujours disponible dès qu'une finale/mat/position est chargé.
 //   5 — exactement la même condition que le bouton "Position au hasard"
 //       existant (#finale-random-start-btn, updateFinaleRandomButton) :
 //       une finale de la liste "Finales" (jamais un mat/une position
 //       posée/importée).
 function _finaleEtapeDisponibilites() {
-  const hasValidLine = finaleDemoLignes.some((l) => l.valide);
+  const hasValidLine = finaleEtapeBaseDemoLignes.some((l) => l.valide);
   const randomBtn = document.getElementById("finale-random-start-btn");
   const etape5Dispo = finaleActive && !!(randomBtn && !randomBtn.disabled);
-  // Issue #181, point 2 : une position posée, importée OU tirée au hasard
-  // (finaleCurrentIsPose, vrai pour les trois — voir socket.on("finale_started"))
-  // n'a jamais de recette qui "manquerait" à SA finale : la recette/la
-  // démonstration sont écrites pour une position précise, qui n'est pas
-  // celle-ci — message différent d'une finale de bibliothèque sans aucune
-  // ligne PGN associée.
-  const raison23 = finaleCurrentIsPose
-    ? "une recette part d'une position précise : indisponible pour une position posée, importée ou tirée au hasard"
+  // Issue #181, point 2 (amendé par l'issue #186) : une position posée ou
+  // importée (jamais un tirage au hasard, toujours fait depuis une finale
+  // de bibliothèque — voir finale_hasard.js) n'a jamais de recette qui
+  // "manquerait" à SA finale : la recette/la démonstration sont écrites
+  // pour une position précise, qui n'est pas celle-ci — message différent
+  // d'une finale de bibliothèque sans aucune ligne PGN associée.
+  const baseEstPoseeOuImportee = finaleCurrentIsPose && !finaleCurrentIsHasard;
+  const raison23 = baseEstPoseeOuImportee
+    ? "une recette part d'une position précise : indisponible pour une position posée ou importée"
     : "pas de recette pour cette finale";
   return {
-    1: {
-      dispo: finaleActive && !finaleCurrentIsHasard,
-      raison: "une démonstration part d'une position précise : indisponible pour une position tirée au hasard",
-    },
+    1: { dispo: finaleActive, raison: null },
     2: { dispo: finaleActive && hasValidLine, raison: raison23 },
     3: { dispo: finaleActive && hasValidLine, raison: raison23 },
     4: { dispo: finaleActive, raison: null },
@@ -826,11 +837,30 @@ function _finaleEtapeEnCours(n) {
   return false;
 }
 
+// Issue #186, point 7 : plus de bouton "Commencer l'étape" — choisir une
+// étape dans le sélecteur la lance désormais directement
+// (onFinaleEtapeChange ci-dessous). Seul reste "Recommencer l'étape", pour
+// l'étape RÉELLEMENT en cours (jamais une simple présélection) — déplacé
+// (jamais dupliqué) juste à côté du libellé de sa radio, à l'intérieur du
+// <label> lui-même : un clic sur un bouton/contrôle imbriqué dans un
+// <label> n'active jamais le contrôle associé à ce label (comportement
+// standard des navigateurs), donc aucun risque de double déclenchement
+// avec la case radio. Masqué à l'étape 5, où les deux boutons dédiés
+// (_finaleUpdateEtape5Boutons ci-dessous) couvrent déjà le redémarrage.
 function _finaleUpdateCommencerEtapeButton() {
   const btn = document.getElementById("finale-etape-commencer-btn");
   if (!btn) return;
-  btn.textContent = _finaleEtapeEnCours(finaleEtapeChoisie) ? "Recommencer l'étape" : "Commencer l'étape";
-  btn.disabled = !finaleActive || finaleWaiting;
+  const enCours = finaleActive && _finaleEtapeEnCours(finaleEtapeChoisie);
+  if (!enCours || finaleEtapeChoisie === 5) {
+    btn.style.display = "none";
+    return;
+  }
+  btn.textContent = "Recommencer l'étape";
+  btn.disabled = finaleWaiting;
+  btn.style.display = "";
+  const radio = document.getElementById(`finale-etape-radio-${finaleEtapeChoisie}`);
+  const label = radio ? radio.closest("label") : null;
+  if (label && btn.parentElement !== label) label.appendChild(btn);
 }
 
 // Étape 5, une fois une position au hasard lancée (issue #181, point 3) :
@@ -850,11 +880,13 @@ function _finaleUpdateCommencerEtapeButton() {
 //     fonction : relancerPositionPosee() pour toute position posée/hasard).
 function _finaleUpdateEtape5Boutons() {
   const wrap = document.getElementById("finale-etape5-boutons");
-  const commencerBtn = document.getElementById("finale-etape-commencer-btn");
-  if (!wrap || !commencerBtn) return;
+  if (!wrap) return;
   const etape5 = finaleEtapeChoisie === 5;
   wrap.style.display = etape5 ? "flex" : "none";
-  commencerBtn.style.display = etape5 ? "none" : "";
+  // Issue #186 : la visibilité de "Recommencer l'étape" (y compris son
+  // exclusion à l'étape 5) est désormais entièrement décidée par
+  // _finaleUpdateCommencerEtapeButton(), appelée AVANT cette fonction par
+  // updateFinaleEtapeSelector() — jamais réécrite ici.
   if (!etape5) return;
   const legacyBtn = document.getElementById("finale-random-start-btn");
   const randomBtn = document.getElementById("finale-etape5-random-btn");
@@ -867,6 +899,28 @@ function _finaleUpdateEtape5Boutons() {
     replayBtn.style.display = finaleCurrentIsHasard ? "" : "none";
     replayBtn.disabled = !finaleActive || finaleWaiting;
   }
+}
+
+// Issue #186, point 5 : à l'ouverture d'une finale/position (choix dans la
+// liste, ou lancement d'une position posée — jamais un tirage au hasard,
+// ni "Recommencer cette finale"/le rechargement interne d'onFinaleEtapeChange
+// ci-dessus, qui ont chacun leur propre étape déjà décidée), choisir ET
+// lancer directement la première étape disponible : l'étape 1 quand une
+// démonstration (recette PGN) existe réellement pour cette finale/position,
+// sinon l'étape 4 — comme avant cette issue. Posé par onFinaleSelectChange/
+// onMatSelectChange/lancerPositionPosee (finale_pose.js) juste avant leur
+// émission réseau, consommé une seule fois par socket.on("finale_started").
+let _finaleEtapeAutoSelectPending = false;
+
+function _finaleEtapeAutoSelectEtLancer() {
+  const hasValidLine = finaleEtapeBaseDemoLignes.some((l) => l.valide);
+  const n = hasValidLine ? 1 : 4;
+  finaleEtapeChoisie = n;
+  _finaleEtapeStorageSet(n);
+  updateFinaleEtapeSelector();
+  // Étape 4 : la position normale vient déjà d'être chargée par
+  // finale_started/finale_start_position — rien de plus à lancer.
+  if (n === 1) commencerFinaleEtape();
 }
 
 // "Adversaire varié" cochée par défaut à l'étape 4/5 (point 3 de l'issue) :
@@ -924,21 +978,79 @@ function updateFinaleEtapeSelector() {
   _finaleUpdateEtape5Boutons();
 }
 
+// Issue #186, point 7 : des coups ont-ils déjà été joués depuis le début
+// de l'étape actuellement en cours — seule condition qui déclenche la
+// confirmation "Abandonner la partie en cours ?" avant de changer d'étape.
+function _finaleEtapePartieEnCours() {
+  if (!finaleActive || finaleGameOver) return false;
+  if (finaleDemoActive) return finaleDemoCoupsJoues > 0;
+  return !!(finaleGame && finaleGame.history().length > 0);
+}
+
+// Consommé une seule fois par socket.on("finale_started") (issue #186,
+// point 4) : fonction à appeler une fois la position de départ RÉELLE de
+// la finale rechargée (abandon propre d'un tirage au hasard en cours) —
+// voir onFinaleEtapeChange ci-dessous, seul endroit qui la pose.
+let _finaleEtapeApresRechargement = null;
+
+// Choisir une étape dans le sélecteur la lance désormais directement
+// (issue #186, point 7 — l'ancien bouton "Commencer l'étape" disparaît) :
+// une étape affichée comme sélectionnée est toujours une étape EN COURS,
+// jamais une simple présélection. Cliquer sur l'étape déjà en cours ne
+// relance rien (seul "Recommencer l'étape" le fait) ; changer d'étape alors
+// que des coups ont déjà été joués demande une confirmation courte.
 function onFinaleEtapeChange() {
   const checked = document.querySelector('input[name="finale-etape"]:checked');
   const n = checked ? parseInt(checked.value, 10) : NaN;
   if (!n || n < 1 || n > 5) return;
+  const precedente = finaleEtapeChoisie;
+  if (_finaleEtapeEnCours(n)) {
+    finaleEtapeChoisie = n;
+    _finaleEtapeStorageSet(n);
+    updateFinaleEtapeSelector();
+    return;
+  }
+  if (_finaleEtapePartieEnCours() && !window.confirm("Abandonner la partie en cours ?")) {
+    // Annulé : remet la radio sur l'étape réellement en cours (jamais la
+    // simple présélection qui vient d'être cliquée).
+    const radioPrecedente = document.getElementById(`finale-etape-radio-${precedente}`);
+    if (radioPrecedente) radioPrecedente.checked = true;
+    return;
+  }
   finaleEtapeChoisie = n;
   _finaleEtapeStorageSet(n);
+  // Issue #186, point 4 : revenir à l'étape 1/2/3 depuis une position tirée
+  // au hasard (étape 5) recharge d'abord la position de départ RÉELLE de la
+  // finale de bibliothèque (finale_start, jamais finale_start_position —
+  // la position hasard elle-même n'a pas de recette) avant de lancer
+  // l'étape demandée, une fois la réponse "finale_started" reçue.
+  if ((n === 1 || n === 2 || n === 3) && finaleCurrentIsHasard) {
+    const selectEl = document.getElementById("finale-select");
+    const id = (typeof finaleRandomSourceId !== "undefined" && finaleRandomSourceId) ||
+      (selectEl ? selectEl.value : "");
+    // id introuvable (ne devrait jamais arriver : un tirage au hasard part
+    // toujours d'une finale de la liste) : pas de rechargement possible —
+    // jamais poser _finaleEtapeApresRechargement sans émission réseau pour
+    // le consommer, au risque de le voir se déclencher plus tard, hors
+    // contexte, sur un tout autre finale_started.
+    if (id) {
+      _finaleEtapeApresRechargement = commencerFinaleEtape;
+      updateFinaleEtapeSelector();
+      loadSelectedFinale(id);
+      return;
+    }
+  }
   updateFinaleEtapeSelector();
+  commencerFinaleEtape();
 }
 
-// Bouton unique "Commencer l'étape"/"Recommencer l'étape" (point 2 de
-// l'issue) : aiguille vers les fonctions EXISTANTES, réutilisées telles
-// quelles — aucune nouvelle logique de jeu ici. Chacune gère déjà elle-même
-// la transition depuis n'importe quel autre état (démonstration/répétition
-// en cours), comme avant cette issue (ex. "Recommencer cette finale" déjà
-// utilisable pendant une démonstration).
+// Aiguille vers les fonctions EXISTANTES, réutilisées telles quelles —
+// aucune nouvelle logique de jeu ici. Chacune gère déjà elle-même la
+// transition depuis n'importe quel autre état (démonstration/répétition en
+// cours), comme avant l'issue #177 (ex. "Recommencer cette finale" déjà
+// utilisable pendant une démonstration). Appelée directement par
+// onFinaleEtapeChange() (lancement immédiat, issue #186) et par le bouton
+// "Recommencer l'étape" (_finaleUpdateCommencerEtapeButton).
 function commencerFinaleEtape() {
   const statusEl = document.getElementById("finale-status");
   if (!finaleActive) {
@@ -1211,6 +1323,11 @@ function onFinaleSelectChange() {
   // Choisir dans l'une remet l'autre sur son choix vide (issue #157).
   const matEl = document.getElementById("mat-select");
   if (matEl) matEl.value = "";
+  // Issue #186, point 5 : ouverture explicite d'une finale — l'étape par
+  // défaut (première disponible) sera choisie ET lancée une fois la
+  // réponse reçue (_finaleEtapeAutoSelectEtLancer), jamais pour un simple
+  // rafraîchissement de l'étape déjà en cours.
+  _finaleEtapeAutoSelectPending = true;
   loadSelectedFinale(selectEl.value);
 }
 
@@ -1220,6 +1337,7 @@ function onMatSelectChange() {
   finaleActiveSelectId = "mat-select";
   const finaleEl = document.getElementById("finale-select");
   if (finaleEl) finaleEl.value = "";
+  _finaleEtapeAutoSelectPending = true;
   loadSelectedFinale(selectEl.value);
 }
 
@@ -2175,6 +2293,11 @@ if (typeof socket !== "undefined") {
     // Issue #175 : toujours accompagné de position_posee=true (même
     // événement de lancement) — voir le commentaire de finaleCurrentIsHasard.
     finaleCurrentIsHasard = !!data.position_hasard;
+    // Issue #186 : jamais écrasée par un tirage au hasard (data.lignes_demo
+    // vaut toujours [] dans ce cas, voir app.py on_finale_start_position) —
+    // garde les lignes de la finale RÉELLEMENT choisie, seule source de
+    // _finaleEtapeDisponibilites() pour les étapes 1 à 3.
+    if (!finaleCurrentIsHasard) finaleEtapeBaseDemoLignes = finaleDemoLignes;
     const inverserCb = document.getElementById("finale-inverser-camps");
     if (inverserCb) {
       if (finaleCurrentIsPose) inverserCb.disabled = true;
@@ -2209,6 +2332,21 @@ if (typeof socket !== "undefined") {
     // APRÈS updateFinaleRandomButton() ci-dessus, dont updateFinaleEtapeSelector()
     // relit l'état .disabled pour l'étape 5.
     updateFinaleEtapeSelector();
+    // Issue #186 : au plus UNE des deux actions en attente peut concerner
+    // cette réponse — soit lancer l'étape 1/2/3 demandée après avoir
+    // abandonné un tirage au hasard (onFinaleEtapeChange), soit choisir ET
+    // lancer l'étape par défaut d'une finale/position NOUVELLEMENT ouverte
+    // (onFinaleSelectChange/onMatSelectChange/lancerPositionPosee) — jamais
+    // pour un simple "Recommencer cette finale"/une position au hasard, qui
+    // ne posent ni l'une ni l'autre.
+    if (_finaleEtapeApresRechargement) {
+      const fn = _finaleEtapeApresRechargement;
+      _finaleEtapeApresRechargement = null;
+      fn();
+    } else if (_finaleEtapeAutoSelectPending) {
+      _finaleEtapeAutoSelectPending = false;
+      _finaleEtapeAutoSelectEtLancer();
+    }
     setActiveMode("finale");
 
     // Même rendu pour une finale de bibliothèque, un mat fourni ou une
@@ -2289,6 +2427,11 @@ if (typeof socket !== "undefined") {
     // menu avec la réalité (ex. nom inconnu transmis, retombé sur la
     // première ligne valide côté serveur).
     finaleDemoLignes = data.lignes_demo || finaleDemoLignes;
+    // Issue #186 : une démonstration ne démarre jamais depuis une position
+    // hasard elle-même (étape 1 recharge d'abord la finale, voir
+    // onFinaleEtapeChange) — ces lignes représentent donc toujours la
+    // finale/position RÉELLEMENT choisie.
+    finaleEtapeBaseDemoLignes = finaleDemoLignes;
     if (data.ligne_demo_fichier) finaleDemoLigneChoisie = data.ligne_demo_fichier;
     _finalePopulateDemoLigneSelect();
     _finaleUpdateDemoComment(data.commentaire_info); // (issue #169) commentaire d'introduction, dès le démarrage
@@ -2525,6 +2668,7 @@ if (typeof socket !== "undefined") {
     // automatique ci-dessous) — la liste de lignes est donc réévaluée pour
     // cette nouvelle position courante, comme au chargement de la finale.
     finaleDemoLignes = data.lignes_demo || finaleDemoLignes;
+    finaleEtapeBaseDemoLignes = finaleDemoLignes; // (issue #186) voir finale_demo_started
     _finalePopulateDemoLigneSelect();
     _finaleClearHintEtCoupDu();
     updateFinaleDemoNextButton();

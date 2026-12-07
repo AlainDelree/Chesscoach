@@ -2300,31 +2300,39 @@
                pendant/après une finale déjà chargée (recommencer, démo,
                statut) — pas besoin d'y accéder pour démarrer. -->
           <div id="finale-extra-controls">
-            <!-- Groupe "Étapes" (issue #177) : remplace l'ensemble disparate
-                 de boutons/cases qui suivait ("Voir une démonstration" /
-                 "Répétition guidée" / "Adversaire varié" / "Position au
-                 hasard") par un parcours en 5 étapes à choisir — boutons
-                 radio numérotés, SANS explication entre parenthèses (elle
-                 n'est donnée qu'une fois, par la légende affichée juste en
-                 dessous pour la SEULE étape choisie, _finaleRenderEtapeLegende(),
-                 finales.js) — suivi d'un bouton unique "Commencer l'étape"/
-                 "Recommencer l'étape" (commencerFinaleEtape()) qui aiguille
-                 vers les fonctions déjà existantes, réutilisées TELLES
-                 QUELLES : startFinaleDemo (étape 1), startFinaleRepetition
-                 (étapes 2/3 — un indicateur interne, jamais un paramètre,
-                 pour ne pas changer la signature à zéro argument testée par
+            <!-- Groupe "Étapes" (issue #177, lancement direct issue #186) :
+                 remplace l'ensemble disparate de boutons/cases qui suivait
+                 ("Voir une démonstration" / "Répétition guidée" / "Adversaire
+                 varié" / "Position au hasard") par un parcours en 5 étapes à
+                 choisir — boutons radio numérotés, SANS explication entre
+                 parenthèses (elle n'est donnée qu'une fois, par la légende
+                 affichée juste en dessous pour la SEULE étape choisie,
+                 _finaleRenderEtapeLegende(), finales.js). Choisir une étape
+                 LA LANCE directement (onFinaleEtapeChange(), finales.js —
+                 plus de bouton "Commencer l'étape") vers les fonctions déjà
+                 existantes, réutilisées TELLES QUELLES : startFinaleDemo
+                 (étape 1), startFinaleRepetition (étapes 2/3 — un indicateur
+                 interne, jamais un paramètre, pour ne pas changer la
+                 signature à zéro argument testée par
                  test_issue171_finale_repetition_guidee.py), restartCurrentFinale
-                 (étape 4), startFinaleRandomPosition (étape 5). Bouton "?"
-                 (toggleFinaleEtapesAide()) : liste complète des 5 légendes,
-                 repliée par défaut. Disponibilité par étape (recette PGN
-                 pour 2/3, position de bibliothèque pour 5) et grisage de
-                 "Camps inversés" hors étape 4 : updateFinaleEtapeSelector(),
-                 appelée à chaque nouvelle position connue. Les boutons/cases
-                 remplacés ci-dessous restent dans le DOM, câblés tels quels
-                 (aucun gestionnaire serveur ni code existant supprimé — voir
+                 (étape 4), startFinaleRandomPosition (étape 5). Seul reste
+                 "Recommencer l'étape" (#finale-etape-commencer-btn),
+                 déplacé par JS juste à côté du libellé de l'étape RÉELLEMENT
+                 en cours (jamais affiché pour une simple présélection) —
+                 masqué hors étape 1 à 4 en cours (_finaleUpdateCommencerEtapeButton()) ;
+                 étape 5, les deux boutons dédiés ci-dessous couvrent déjà le
+                 redémarrage. Bouton "?" (toggleFinaleEtapesAide()) : liste
+                 complète des 5 légendes, repliée par défaut. Disponibilité
+                 par étape (recette PGN pour 2/3, position de bibliothèque
+                 pour 5 — jamais un tirage au hasard fait auparavant, voir
+                 docs/contexte/finales.md) et grisage de "Camps inversés" hors
+                 étape 4 : updateFinaleEtapeSelector(), appelée à chaque
+                 nouvelle position connue. Les boutons/cases remplacés
+                 ci-dessous restent dans le DOM, câblés tels quels (aucun
+                 gestionnaire serveur ni code existant supprimé — voir
                  docs/contexte/finales.md) mais masqués visuellement en
                  permanence (classe .finale-etape-legacy-start-btn,
-                 board.css) : "Commencer l'étape" les invoque directement. -->
+                 board.css). -->
             <div class="finale-group" id="finale-group-etapes">
               <div class="finale-group-label">
                 Étape d'entraînement
@@ -2349,13 +2357,18 @@
               </div>
               <div id="finale-etape-legende" class="finale-etape-legende"></div>
               <div id="finale-etapes-aide-liste" class="finale-etapes-aide-liste" style="display:none;"></div>
-              <button type="button" id="finale-etape-commencer-btn" class="finale-etape-commencer-btn" onclick="commencerFinaleEtape()" disabled>Commencer l'étape</button>
+              <!-- Position/visibilité entièrement gérées par JS
+                   (_finaleUpdateCommencerEtapeButton(), finales.js) : déplacé
+                   à côté du libellé de l'étape réellement en cours, masqué
+                   sinon — cette position de départ (hors de tout <label>)
+                   n'est jamais celle où il reste visible à l'écran. -->
+              <button type="button" id="finale-etape-commencer-btn" class="finale-etape-commencer-btn" onclick="commencerFinaleEtape()" style="display:none;">Recommencer l'étape</button>
               <!-- Étape 5, une fois une position au hasard lancée (issue #181,
-                   point 3) : le bouton unique ci-dessus ("Recommencer l'étape")
-                   prêterait à confusion avec "Autre position au hasard" —
-                   deux boutons distincts, masqués hors étape 5. Label/
-                   disponibilité du premier calqués sur le bouton existant
-                   #finale-random-start-btn (_finaleUpdateEtape5Boutons(),
+                   point 3) : le bouton générique ci-dessus ("Recommencer
+                   l'étape") prêterait à confusion avec "Autre position au
+                   hasard" — deux boutons distincts, masqués hors étape 5.
+                   Label/disponibilité du premier calqués sur le bouton
+                   existant #finale-random-start-btn (_finaleUpdateEtape5Boutons(),
                    finales.js, appelée depuis updateFinaleRandomButton() —
                    jamais une seconde logique de disponibilité). Le second
                    ("Rejouer cette position") réutilise restartCurrentFinale()

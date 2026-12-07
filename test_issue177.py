@@ -73,12 +73,17 @@ class TestFinaleEtapesClientStatique(unittest.TestCase):
             # n'est donnée qu'une fois, par la légende (point 2 de l'issue).
             self.assertNotIn(f"{libelle} (", self.html)
 
-    def test_bouton_commencer_etape_present_et_grise_par_defaut(self):
+    def test_bouton_recommencer_etape_present_et_masque_par_defaut(self):
+        # Issue #186, point 7 : plus de bouton "Commencer l'étape" — choisir
+        # une étape dans le sélecteur la lance directement ; seul reste
+        # "Recommencer l'étape", masqué tant qu'aucune étape n'est en cours
+        # (déplacé par JS, _finaleUpdateCommencerEtapeButton, finales.js).
         self.assertIn('id="finale-etape-commencer-btn"', self.html)
         self.assertIn('onclick="commencerFinaleEtape()"', self.html)
         start = self.html.find('id="finale-etape-commencer-btn"')
         fin_balise = self.html.find(">", start)
-        self.assertIn("disabled", self.html[start:fin_balise + 1])
+        self.assertIn("display:none", self.html[start:fin_balise + 1])
+        self.assertIn("Recommencer l'étape", self.html[start:fin_balise + 20])
 
     def test_legende_unique_et_bouton_aide(self):
         self.assertIn('id="finale-etape-legende"', self.html)
@@ -157,13 +162,13 @@ class TestFinaleEtapesClientStatique(unittest.TestCase):
     def test_disponibilites_fonction_coherente(self):
         fonction = self.finales_js[self.finales_js.find("function _finaleEtapeDisponibilites()"):]
         fonction = fonction[:fonction.find("\n}\n") + 3]
-        self.assertIn("finaleDemoLignes.some((l) => l.valide)", fonction)
+        # Issue #186 : basée sur finaleEtapeBaseDemoLignes (la finale/position
+        # RÉELLEMENT choisie), jamais finaleDemoLignes (qui, lui, reflète la
+        # position tirée au hasard éventuellement affichée) — voir
+        # test_issue186.py pour le détail du changement de comportement.
+        self.assertIn("finaleEtapeBaseDemoLignes.some((l) => l.valide)", fonction)
         self.assertIn('document.getElementById("finale-random-start-btn")', fonction)
-        # Issue #181, point 2 : l'étape 1 est désormais aussi indisponible
-        # pour une position tirée au hasard (démonstration grisée dans ce
-        # cas, updateFinaleDemoToggleButton) — voir test_issue181.py pour le
-        # détail des causes distinguées par étape.
-        self.assertIn("dispo: finaleActive && !finaleCurrentIsHasard", fonction)
+        self.assertIn("1: { dispo: finaleActive", fonction)
         self.assertIn("4: { dispo: finaleActive", fonction)
 
     # ── Mémorisation + repli (point 8) ──────────────────────────────────

@@ -1175,6 +1175,12 @@
 .finale-etape-radio {
   display: flex;
   align-items: center;
+  /* flex-wrap (issue #186) : laisse "Recommencer l'étape" (déplacé ICI par
+     _finaleUpdateCommencerEtapeButton(), finales.js, pour l'étape
+     réellement en cours) retomber sur sa propre ligne plutôt que de forcer
+     un débordement horizontal dès ~360px — jamais touché pour les 4 autres
+     labels, où aucun bouton n'est jamais déplacé. */
+  flex-wrap: wrap;
   gap: 8px;
   padding: 6px 2px;
   font-size: 0.92rem;
@@ -1220,6 +1226,12 @@
 .finale-etapes-aide-liste p { margin: 0 0 6px; }
 .finale-etapes-aide-liste p:last-child { margin-bottom: 0; }
 .finale-etape-commencer-btn { font-weight: 700; }
+/* Issue #186 : une fois déplacé dans le <label> de l'étape en cours (voir
+   _finaleUpdateCommencerEtapeButton(), finales.js), repoussé en fin de
+   ligne quand la place le permet (margin-left:auto) — retombe sinon sur sa
+   propre ligne grâce à flex-wrap sur .finale-etape-radio ci-dessus, jamais
+   de débordement horizontal à 360px. */
+#finale-etape-commencer-btn { margin-left: auto; }
 /* Boutons/case remplacés par le sélecteur ci-dessus (issue #177, point 2) —
    gestionnaires/identifiants INCHANGÉS (réutilisés par commencerFinaleEtape(),
    finales.js), seulement masqués à l'écran en permanence : contrairement à

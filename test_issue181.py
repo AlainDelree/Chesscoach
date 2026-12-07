@@ -116,11 +116,15 @@ class TestFinaleEtapesFinitionsClientStatique(unittest.TestCase):
         self.assertIn("finaleCurrentIsPose", fonction)
         self.assertIn("finaleCurrentIsHasard", fonction)
 
-    def test_etape_1_indisponible_pour_une_position_au_hasard(self):
+    def test_etape_1_disponible_meme_pendant_un_tirage_au_hasard(self):
+        # Issue #186 : contrairement au comportement introduit par l'issue
+        # #181 ci-dessus, un tirage au hasard (étape 5) ne grise plus jamais
+        # l'étape 1 — revenir à l'étape 1 recharge la position de départ
+        # réelle de la finale (onFinaleEtapeChange) au lieu d'être bloqué.
+        # Voir test_issue186.py pour le scénario complet.
         fonction = extraire_bloc_accolades(self.finales_js, "function _finaleEtapeDisponibilites()")
         self.assertIsNotNone(fonction)
-        self.assertIn("1: {", fonction)
-        self.assertIn("dispo: finaleActive && !finaleCurrentIsHasard", fonction)
+        self.assertIn("1: { dispo: finaleActive, raison: null }", fonction)
 
     def test_rendu_un_message_par_etape_jamais_combine(self):
         fonction = extraire_bloc_accolades(self.finales_js, "function _finaleRenderEtapeIndispoAide(dispo)")
@@ -131,10 +135,12 @@ class TestFinaleEtapesFinitionsClientStatique(unittest.TestCase):
     # ── Point 3 : bouton de l'étape 5 ────────────────────────────────────
 
     def test_etape_1_a_4_libelle_recommencer_etape_inchange(self):
+        # Issue #186, point 7 : plus de "Commencer l'étape" — seul reste
+        # "Recommencer l'étape", pour l'étape RÉELLEMENT en cours.
         fonction = extraire_bloc_accolades(self.finales_js, "function _finaleUpdateCommencerEtapeButton()")
         self.assertIsNotNone(fonction)
         self.assertIn('"Recommencer l\'étape"', fonction)
-        self.assertIn('"Commencer l\'étape"', fonction)
+        self.assertNotIn('"Commencer l\'étape"', fonction)
 
     def test_boutons_etape5_presents_et_distincts(self):
         self.assertIn('id="finale-etape5-boutons"', self.html)
