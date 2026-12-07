@@ -544,21 +544,16 @@ class TestFinaleDemoAddClientStatique(unittest.TestCase):
         cls.finales_js = (PROJECT_DIR / "static" / "finales.js").read_text()
         cls.html = (PROJECT_DIR / "templates" / "index.html").read_text()
 
-    def test_bouton_present_a_cote_de_voir_une_demonstration(self):
-        debut = self.html.find('id="finale-demo-toggle-btn"')
-        self.assertNotEqual(debut, -1)
-        fin = self.html.find('id="finale-repetition-start-btn"')
-        self.assertNotEqual(fin, -1)
-        bloc = self.html[debut:fin]
-        self.assertIn('id="finale-demo-add-toggle-btn"', bloc)
-        self.assertIn("Ajouter une recette PGN", bloc)
-        self.assertIn('onclick="toggleFinaleDemoAddPanel()"', bloc)
-        self.assertIn("disabled", bloc)
-
-    def test_infobulle_bouton_recette(self):
-        debut = self.html.find('id="finale-demo-add-toggle-btn"')
-        ligne = self.html[debut:self.html.find("\n", debut)]
-        self.assertIn("Pour ajouter la suite de coups d'une démonstration", ligne)
+    # Issue #187 : le bouton dédié "Ajouter une recette PGN" du groupe
+    # "Démonstration" et le menu "Ajouter une position d'entraînement" ont
+    # été remplacés par le panneau unique "Gestion des positions et des
+    # démonstrations" (#finale-gestion-panel, colonne de droite) — voir
+    # test_issue187_finale_gestion.py pour sa structure. Les anciens tests
+    # ci-dessus (bouton à côté de "Voir une démonstration", son infobulle,
+    # le libellé de l'ancien menu "Ajouter une position") n'ont donc plus
+    # d'objet et sont retirés : remplacés par test_panneau_demo_add_reutilise
+    # ci-dessous, qui vérifie que #finale-demo-add-panel (déplacé, mêmes id)
+    # est toujours présent.
 
     def test_panneau_present_avec_fichier_et_textarea(self):
         self.assertIn('id="finale-demo-add-panel"', self.html)
@@ -566,21 +561,34 @@ class TestFinaleDemoAddClientStatique(unittest.TestCase):
         self.assertIn('id="finale-demo-add-textarea"', self.html)
         self.assertIn("Une recette est la suite de coups à suivre jusqu'au mat", self.html)
 
-    def test_libelle_ajouter_une_position_renomme_avec_infobulle(self):
-        debut = self.html.find('id="finale-add-position-toggle-btn"')
-        self.assertNotEqual(debut, -1)
-        ligne = self.html[debut:self.html.find("\n", debut)]
-        self.assertIn("Ajouter une position d'entraînement", ligne)
-        self.assertIn("Ce n'est pas une recette de démonstration", ligne)
+    def test_panneau_demo_add_reutilise_dans_le_panneau_gestion(self):
+        # Issue #187, point 1 : #finale-demo-add-panel vit désormais DANS
+        # #finale-gestion-content (panneau "Gestion des positions et des
+        # démonstrations"), jamais dans le groupe "Démonstration" de la
+        # colonne centrale.
+        debut_gestion = self.html.find('id="finale-gestion-content"')
+        self.assertNotEqual(debut_gestion, -1)
+        fin_gestion = self.html.find('</div>\n      </div>\n    </div>', debut_gestion)
+        bloc = self.html[debut_gestion:fin_gestion if fin_gestion != -1 else None]
+        self.assertIn('id="finale-demo-add-panel"', bloc)
+        debut_demo_group = self.html.find('id="finale-group-demo"')
+        fin_demo_group_label = self.html.find('id="finale-demo-prev-btn"', debut_demo_group)
+        bloc_groupe_demo = self.html[debut_demo_group:fin_demo_group_label]
+        self.assertNotIn('id="finale-demo-add-panel"', bloc_groupe_demo)
+        self.assertNotIn('id="finale-demo-add-toggle-btn"', bloc_groupe_demo)
 
     def test_fonctions_js_definies(self):
+        # updateFinaleDemoAddButton() a été supprimée par l'issue #187 : le
+        # bouton/l'aide qu'elle gérait n'existent plus dans le DOM (fusionnés
+        # dans le panneau "Gestion des positions et des démonstrations",
+        # cf. updateFinaleGestionButton() dans finale_gestion.js).
         for fonction in (
-            "function updateFinaleDemoAddButton",
             "function toggleFinaleDemoAddPanel",
             "function onFinaleDemoAddFileChange",
             "function finaleDemoAddSave",
         ):
             self.assertIn(fonction, self.js)
+        self.assertNotIn("function updateFinaleDemoAddButton", self.js)
 
     def test_taille_maximale_verifiee_cote_client(self):
         self.assertIn("FINALE_DEMO_ADD_MAX_OCTETS", self.js)
@@ -597,7 +605,13 @@ class TestFinaleDemoAddClientStatique(unittest.TestCase):
             self.assertIn(attendu, bloc)
 
     def test_disponibilite_appelee_depuis_finales_js(self):
-        self.assertIn("updateFinaleDemoAddButton", self.finales_js)
+        # Issue #187, point 5 : l'ancienne disponibilité dédiée
+        # (updateFinaleDemoAddButton(), bouton "Ajouter une recette PGN")
+        # est remplacée par celle du panneau "Gestion des positions et des
+        # démonstrations" dans son ensemble (updateFinaleGestionButton(),
+        # static/finale_gestion.js) — même point d'entrée central
+        # (updateFinaleDemoToggleButton()) que l'ancienne.
+        self.assertIn("updateFinaleGestionButton", self.finales_js)
 
     def test_rafraichit_lignes_demo_apres_enregistrement(self):
         start = self.js.find('socket.on("finale_demo_add_save_response"')

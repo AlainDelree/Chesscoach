@@ -599,11 +599,15 @@ function updateFinaleDemoToggleButton() {
   }
   const aideEl = document.getElementById("finale-demo-hasard-aide");
   if (aideEl) aideEl.style.display = griseParHasard ? "" : "none";
-  // Issue #178 : "Ajouter une recette PGN" dépend des mêmes conditions
-  // d'état (jamais pendant une démonstration/répétition en cours) — recalculé
-  // au même point d'entrée que ce bouton plutôt que dans chacun des
-  // nombreux appelants de updateFinaleDemoToggleButton.
-  if (typeof updateFinaleDemoAddButton === "function") updateFinaleDemoAddButton();
+  // Issue #187, point 5 : le bouton "Gestion des positions et des
+  // démonstrations" dépend des mêmes conditions d'état (jamais pendant une
+  // démonstration/répétition en cours) — recalculé au même point d'entrée
+  // que ce bouton plutôt que dans chacun des nombreux appelants de
+  // updateFinaleDemoToggleButton (remplace l'ancien appel à
+  // updateFinaleDemoAddButton(), issue #178, supprimée par #187 : son
+  // bouton dédié n'existe plus, cette disponibilité est désormais celle du
+  // panneau entier).
+  if (typeof updateFinaleGestionButton === "function") updateFinaleGestionButton();
 }
 
 // Issue #166, point 2 : menu "Ligne" à côté de "Voir une démonstration" —
@@ -1476,27 +1480,16 @@ function startFinaleDemo() {
   socket.emit("finale_demo_start", payload);
 }
 
-// ── Menu "Ajouter une position" (issue #168, point 4) ───────────────────
-// Regroupe les deux actions rares "Importer un PGN"/"Poser une position"
-// (déjà repliables chacune de leur côté depuis les issues #163/#164) sous un
-// seul bascule commun, fermé par défaut — aucune logique changée dans
-// finale_pgn_import.js/finale_pose.js, qui continuent de n'agir que sur leur
-// propre panneau. "Modifier la position" (groupe "Jouer") rouvre
-// #finale-pose-panel directement (openFinalePosePanel, finale_pose.js) sans
-// passer par ce bouton : _finaleEnsureAddPositionMenuOpen(), appelée par
-// openFinalePosePanel ET openFinalePgnImportPanel, garde ce menu déplié dans
-// les deux cas pour que le panneau concerné reste atteignable à l'écran.
-function toggleFinaleAddPositionMenu() {
-  const menu = document.getElementById("finale-add-position-menu");
-  if (!menu) return;
-  const ouvert = menu.style.display !== "none" && menu.style.display !== "";
-  menu.style.display = ouvert ? "none" : "flex";
-}
-
-function _finaleEnsureAddPositionMenuOpen() {
-  const menu = document.getElementById("finale-add-position-menu");
-  if (menu) menu.style.display = "flex";
-}
+// L'ancien menu repliable "Ajouter une position" (issue #168, point 4,
+// toggleFinaleAddPositionMenu()/#finale-add-position-menu) a été retiré par
+// l'issue #187 (point 1) — "Importer un PGN"/"Poser une position" vivent
+// désormais dans le panneau "Gestion des positions et des démonstrations"
+// (static/finale_gestion.js, colonne de droite). _finaleEnsureAddPositionMenuOpen()
+// — appelée par openFinalePosePanel()/openFinalePgnImportPanel()
+// (finale_pose.js/finale_pgn_import.js, inchangés) pour garder le panneau
+// concerné atteignable à l'écran — est désormais définie dans
+// static/finale_gestion.js (même nom, pour ne pas devoir modifier ces deux
+// fichiers).
 
 // Issue #35 : bouton à bascule "Voir une démonstration"/"Arrêter la
 // démonstration" (finale-demo-toggle-btn, voir index.html).
@@ -2044,10 +2037,15 @@ function updateFinaleRepetitionButton() {
   } else if (finaleCurrentInversee) {
     aideEl.textContent = "Indisponible avec « Camps inversés » : la recette est écrite pour un seul camp.";
     aideEl.style.display = "";
-  } else if (!hasValidLine) {
-    aideEl.textContent = "Indisponible : aucune ligne de démonstration pour cette position.";
-    aideEl.style.display = "";
   } else {
+    // Issue #187, point 7 b : le message "Indisponible : aucune ligne de
+    // démonstration pour cette position." a été retiré — ce bouton
+    // (#finale-repetition-start-btn) reste de toute façon masqué en
+    // permanence depuis le sélecteur d'étapes (issue #186, classe
+    // .finale-etape-legacy-start-btn) : ce texte ne pouvait donc plus
+    // apparaître que sous un bouton invisible, pour une cause déjà dite
+    // clairement par l'étape 2/3 elle-même ("pas de recette pour cette
+    // finale", voir _finaleEtapeDisponibilites()).
     aideEl.style.display = "none";
   }
 }

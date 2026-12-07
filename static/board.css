@@ -1290,20 +1290,6 @@ body.finale-mode-active #review-bestmove-btn {
   display: none;
 }
 
-/* ── Menu repliable "Ajouter une position" (issue #168, point 4) ──────────
-   Regroupe les actions rares "Importer un PGN"/"Poser une position",
-   fermé par défaut — mêmes boutons/panneaux qu'avant, seulement rangés
-   derrière ce bascule commun (toggleFinaleAddPositionMenu, finales.js). */
-#finale-add-position-menu {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  margin-top: 8px;
-  padding: 10px;
-  border: 1px solid var(--cc-border, #555);
-  border-radius: var(--cc-radius-md);
-}
-
 /* ── Repli/dépli du panneau Coach en mode finale (issue #168, point 3) ─────
    #coach-drawer-panel garde sa structure : seul le contenu (fil de
    discussion/zone de saisie/tableau "Lignes du coach"/#mobile-analysis-slot)

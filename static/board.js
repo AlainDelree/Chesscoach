@@ -1457,6 +1457,11 @@ function _coachDrawerApplyForMode() {
     if (btn) btn.style.display = "none";
     _coachDrawerSetCollapsedClass(false);
   }
+  // Issue #187 : le panneau "Gestion des positions et des démonstrations"
+  // (#finale-gestion-panel, sous ce panneau du coach) suit le même contexte
+  // finale — même point d'entrée que ce repli, jamais un second mécanisme
+  // séparé pour décider s'il est en mode finale.
+  if (typeof _finaleGestionApplyForMode === "function") _finaleGestionApplyForMode();
 }
 
 // Même lien que le "Coût API" de l'en-tête (issue #54) — la Console est

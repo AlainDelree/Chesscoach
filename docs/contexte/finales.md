@@ -188,17 +188,18 @@ Corrigé par deux changements indépendants, mais nécessaires ensemble :
   manuelle (rechoisir la finale, recharger la page).
 
 **Messages "indisponible" du groupe "Démonstration" (issue #181 point 6)** :
-trois textes pouvaient s'empiler pour une position au hasard
-(`#finale-demo-hasard-aide`, `#finale-demo-add-aide` — "Ajouter une
-recette PGN" — et `#finale-repetition-aide`), tous les trois pour dire au
-fond la même chose ("la recette/la démonstration partent d'une position
-précise"). Désormais UNE SEULE phrase pour cette cause
-(`#finale-demo-hasard-aide`, inchangée) : `updateFinaleDemoAddButton()`
-(`finale_demo_add.js`) et `updateFinaleRepetitionButton()` (`finales.js`)
-masquent désormais leur propre texte quand `finaleCurrentIsHasard` est
-vrai (déjà expliqué juste au-dessus, même groupe) — leurs AUTRES causes
+plusieurs textes pouvaient s'empiler pour une position au hasard
+(`#finale-demo-hasard-aide` et `#finale-repetition-aide`, plus l'aide de
+l'ancien bouton "Ajouter une recette PGN" — retiré par #187, voir plus
+bas), tous pour dire au fond la même chose ("la recette/la démonstration
+partent d'une position précise"). Désormais UNE SEULE phrase pour cette
+cause (`#finale-demo-hasard-aide`, inchangée) : `updateFinaleRepetitionButton()`
+(`finales.js`) masque désormais son propre texte quand `finaleCurrentIsHasard`
+est vrai (déjà expliqué juste au-dessus, même groupe) — ses AUTRES causes
 (position posée non-hasard, "Camps inversés", aucune finale choisie,
-aucune ligne PGN) gardent chacune leur propre message, inchangé.
+aucune ligne PGN) gardent chacune leur propre message, inchangé. Le
+panneau "Gestion..." (issue #187) a sa propre disponibilité, indépendante
+d'une position au hasard (voir plus bas).
 
 **Étape 3, "Répétition sans filet" — seule logique réellement nouvelle**,
 construite sur la répétition guidée (`on_finale_repetition_move`, app.py) :
@@ -298,19 +299,17 @@ pour tout contexte où ni l'onglet ni le mode actif ne valent `"finale"`,
 comportement des autres modes strictement inchangé.
 
 **Trois groupes visibles et étiquetés** dans `#finale-extra-controls`
-("Jouer"/"Démonstration"/"Aides", `.finale-group-label`) + un menu repliable
-"Ajouter une position" (`#finale-add-position-menu`, fermé par défaut,
-`toggleFinaleAddPositionMenu()`) qui regroupe les actions rares "Importer un
-PGN"/"Poser une position" (boutons/panneaux/logique inchangés, issues #163/
-#164). "Modifier la position"/"Enregistrer dans une liste" restent dans le
-groupe "Jouer" (concernent la position ACTIVE, pas une à ajouter) :
-`openFinalePosePanel()` (`finale_pose.js`) et `openFinalePgnImportPanel()`
-(`finale_pgn_import.js`) appellent `_finaleEnsureAddPositionMenuOpen()`
-(`finales.js`) pour garder le menu déplié tant que leur panneau — qui, lui,
-vit toujours DANS ce menu — doit rester atteignable. "Camps inversés" (reste
-dans `#finale-picker-row`, inchangé) a désormais une aide visible en plus de
+("Jouer"/"Démonstration"/"Aides", `.finale-group-label`). "Modifier la
+position"/"Enregistrer dans une liste" restent dans le groupe "Jouer"
+(concernent la position ACTIVE, pas une à ajouter). "Camps inversés" (reste
+dans `#finale-picker-row`, inchangé) a une aide visible en plus de
 l'infobulle existante (`#finale-inverser-camps-aide`) quand elle est
 désactivée pour une position posée.
+
+Le menu repliable "Ajouter une position" et le bouton "Ajouter une recette
+PGN" de la colonne centrale ont été retirés par l'issue #187 — voir
+« Panneau "Gestion des positions et des démonstrations" (issue #187) »
+plus bas.
 
 **Historique des coups** (`#historique`, panneau partagé par tous les modes
 de partie, issue #172 point 2) : suit désormais automatiquement le dernier
@@ -955,26 +954,22 @@ sans toucher au texte/fichier qui viennent d'être remplacés). Bouton
 "Effacer" (`#finale-pgn-import-clear-btn`) : même remise à zéro complète,
 sans fermer le panneau.
 
-## Ajouter une recette PGN (issue #178)
+## Ajouter une recette PGN (issue #178, relocalisée par #187)
 
-Distinct de l'import PGN ci-dessus (qui crée une NOUVELLE finale) : le
-bouton "Ajouter une recette PGN" (`#finale-demo-add-toggle-btn`, groupe
-"Démonstration", à côté de "Voir une démonstration" — `static/
-finale_demo_add.js`) ajoute une ligne de démonstration à la finale
-ACTUELLEMENT CHOISIE dans la liste "Finales" (`finale-select`), sans
-manipuler de fichier à la main. Retour d'Alain à l'origine de l'issue : il
-confondait ce geste avec "Ajouter une position" (devenu "Ajouter une
-position d'entraînement", voir plus bas), qui crée un nouvel EXERCICE,
-pas une recette.
+Distinct de l'import PGN ci-dessus (qui crée une NOUVELLE finale) : ajoute
+une ligne de démonstration à une finale de la bibliothèque (`static/
+finale_demo_add.js`), sans manipuler de fichier à la main. Depuis l'issue
+#187, accessible UNIQUEMENT depuis le panneau "Gestion des positions et
+des démonstrations" (étape 1 "Une recette de démonstration...", voir plus
+bas) — plus de bouton dédié dans le groupe "Démonstration" ni de finale à
+choisir au préalable dans la liste "Finales" : la finale cible est
+retrouvée automatiquement (ou créée/choisie) à l'étape 4 de ce panneau.
 
-**Disponibilité** (`updateFinaleDemoAddButton()`) : mêmes conditions que
-"Position au hasard" (une finale de la liste "Finales", jamais un mat/une
-position posée/importée/tirée au hasard), PLUS jamais pendant une
-démonstration/répétition guidée déjà en cours (appelée depuis
-`updateFinaleDemoToggleButton()`, qui change exactement dans ces cas-là —
-aucun problème d'état réel identifié à l'écriture de cette issue pour une
-partie interactive normalement en cours, contrairement à la démonstration/
-répétition).
+**Disponibilité** : gouvernée par le panneau "Gestion..." lui-même
+(`updateFinaleGestionButton()`, point 5 de l'issue #187 — voir plus bas),
+plus aucun lien avec la finale actuellement sélectionnée ni avec une
+position tirée au hasard, puisque la finale cible n'est plus celle
+affichée à l'écran mais celle retrouvée/créée à l'étape 4.
 
 **Vérification serveur** (`finale_demo_add.py` + `on_finale_demo_add_save`,
 app.py) : entièrement sans état, comme l'import PGN — le texte PGN complet
@@ -1046,11 +1041,80 @@ reflète PAS automatiquement la nouvelle position — message invitant à
 automatique de la partie en cours (hors périmètre, risque de perdre une
 progression en cours pour un cas rare).
 
-**Libellés distincts (point 5)** : "Ajouter une position" renommé "Ajouter
-une position d'entraînement" (`#finale-add-position-toggle-btn`), avec une
-infobulle rappelant qu'il s'agit de créer un nouvel EXERCICE (poser une
-position/importer une partie), pas une recette de démonstration — infobulle
-symétrique sur "Ajouter une recette PGN".
+**Libellés distincts — retiré par #187** : la distinction par infobulle
+entre "Ajouter une position d'entraînement" et "Ajouter une recette PGN"
+n'a plus lieu d'être depuis que les deux gestes vivent dans le même
+panneau "Gestion..." : l'étape 1 ("Je veux ajouter") les distingue déjà
+par un choix explicite, chacun avec sa propre phrase d'explication (voir
+plus bas).
+
+## Panneau "Gestion des positions et des démonstrations" (issue #187)
+
+Remplace l'ancien bouton "Ajouter une recette PGN" (groupe "Démonstration")
+et l'ancien menu "Ajouter une position" (colonne centrale, issues #163/
+#164) par un seul panneau (`#finale-gestion-panel`, `static/
+finale_gestion.js`), dans la colonne de droite sous le panneau du coach
+(visible que le coach soit replié ou déplié, mode finale uniquement —
+`_finaleGestionApplyForMode()`, appelée depuis `_coachDrawerApplyForMode()`,
+`board.js`). Replié par défaut (`toggleFinaleGestionPanel()`). Sur mobile,
+relocalisé juste après le panneau du coach (`GAME_ALWAYS_RELOCATE`,
+`mobile_game.js`), même mécanisme que `#coach-drawer-panel`.
+
+Réorganisation d'affichage uniquement : les trois mécanismes réutilisés
+(import PGN #163, pose de position #164, ajout de recette #178) et leurs
+vérifications/écritures ne sont jamais réécrits — seulement montrés/
+masqués par ce panneau (`_finaleGestionAfficherPanneauCible()`), un seul à
+la fois (jamais deux zones de texte ni deux sélecteurs de fichier affichés
+ensemble). Basculer entre "Fichier PGN" et "Coller du texte" ne ferme/
+rouvre rien : les deux champs vivent déjà dans le MÊME panneau réutilisé.
+
+**Étape 1, "Je veux ajouter"** : "Une position d'entraînement (nouvel
+exercice)" (coché par défaut) ou "Une recette de démonstration (suite de
+coups à suivre)", chacune avec sa propre phrase d'explication.
+
+**Étape 2, "À partir de"** : "Fichier PGN" / "Coller du texte" / "Position
+sur l'échiquier". Pour une recette, "Position sur l'échiquier" reste
+visible mais grisée (`_finaleGestionSyncEtape2Disponibilite()`), avec
+l'explication "bientôt disponible..." — enregistrer une recette en jouant
+directement sur l'échiquier n'est pas couvert par cette issue, seul
+l'emplacement est prévu pour une issue suivante.
+
+**Étape 3** : les panneaux réutilisés tels quels, `#finale-pgn-import-panel`
+(étapes 1 à 3 de l'issue #163 ; case "Enregistrer aussi la suite comme
+recette", renommée par #187, remplace "Utiliser la suite du PGN comme
+démonstration", même id/logique), `#finale-pose-panel` (issue #164) et
+`#finale-demo-add-panel` (issue #178) — montrés/masqués selon les étapes 1
+et 2 ci-dessus.
+
+**Étape 4, rattachement à une finale (recette uniquement)** : une fois le
+fichier/texte fourni, une recherche EN LECTURE SEULE
+(`finale_demo_add_trouver_finale`, app.py — même comparaison que
+`finale_pgn_import.trouver_doublon`/`finale_demos.position_cle` : disposition
+des pièces + trait, compteurs de coups ignorés) trouve la finale de la
+bibliothèque dont la position de départ correspond déjà. Si trouvée :
+"Finale liée : <nom>" + "Enregistrer la recette" (réutilise
+`finaleDemoAddSave()`, #178, telle quelle, avec le `finale_id` trouvé).
+Sinon, trois choix, chacun réutilisant un mécanisme existant tel quel :
+- "Créer une nouvelle finale avec cette position et cette recette" :
+  réutilise `_finale_pgn_import_save_core` (factorisée hors de
+  `on_finale_pgn_import_save` par #187, app.py) via l'événement dédié
+  `finale_gestion_recette_creer_finale` — jamais le même événement que
+  l'import PGN classique, pour que les deux écouteurs clients ne se
+  marchent jamais dessus.
+- "Remplacer la position de départ de la finale choisie" : choix d'une
+  finale dans un `<select>`, puis `finaleDemoAddSave()` (#178) telle
+  quelle — déclenche exactement les confirmations déjà écrites par
+  l'issue #178 (position différente/verdict nouvelle position).
+- "Annuler" (`_finaleGestionResetRecetteEtape4()`) : rien n'est écrit.
+
+**Disponibilité (point 5)** : `updateFinaleGestionButton()`, appelée depuis
+`updateFinaleDemoToggleButton()` (`finales.js`, même point d'entrée central
+que les autres boutons dépendant de `finaleDemoActive`/
+`finaleRepetitionActive`) — grisé et replié automatiquement pendant une
+démonstration/répétition en cours, avec une seule phrase d'explication à
+la fois (jamais empilée avec une autre), distincte selon la cause
+("Quittez la répétition en cours..."/"Arrêtez la démonstration en
+cours...").
 
 ## Mode "Poser une position" (issue #164)
 

@@ -587,8 +587,14 @@ class TestFinalePgnImportClientStatique(unittest.TestCase):
         cls.css = (PROJECT_DIR / "static" / "board.css").read_text()
 
     def test_bouton_importer_present(self):
-        self.assertIn('id="finale-pgn-import-toggle-btn"', self.html)
-        self.assertIn('onclick="toggleFinalePgnImportPanel()"', self.html)
+        # Issue #187 : plus de bouton dédié dans la colonne centrale — le
+        # panneau #finale-pgn-import-panel est désormais ouvert depuis le
+        # panneau "Gestion des positions et des démonstrations" (radios
+        # "Une position d'entraînement"/"Fichier PGN" ou "Coller du texte",
+        # static/finale_gestion.js), via openFinalePgnImportPanel()
+        # (inchangée, toujours définie ici).
+        self.assertIn("function openFinalePgnImportPanel", self.js)
+        self.assertIn('id="finale-pgn-import-panel"', self.html)
 
     def test_panneau_import_present_avec_fichier_et_textarea(self):
         self.assertIn('id="finale-pgn-import-panel"', self.html)

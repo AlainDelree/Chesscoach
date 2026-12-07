@@ -26,17 +26,19 @@ mécanisme. C'est Alain qui dépose les PGN, finale par finale — soit en
 copiant un fichier ici à la main (toujours possible), soit depuis l'écran
 avec le bouton « Ajouter une recette PGN » (issue #178, voir ci-dessous).
 
-## Ajouter une recette depuis l'écran (issue #178)
+## Ajouter une recette depuis l'écran (issue #178, relocalisée par #187)
 
-Bouton « Ajouter une recette PGN », à côté de « Voir une démonstration »
-(groupe « Démonstration », étape 1 du parcours en 5 étapes) : agit sur la
-finale actuellement choisie dans la liste « Finales » (jamais un mat, une
-position posée/importée/tirée au hasard). Ouvre une petite boîte où
-choisir un fichier `.pgn` ou coller le texte directement — la vérification
-serveur réutilise ce module (`finale_demos.py`) et `finale_demo_add.py`
-(légalité de tous les coups, position de départ EXACTEMENT celle de la
-finale choisie, taille maximale `config.FINALE_DEMO_AJOUT_MAX_OCTETS`,
-200 Ko par défaut).
+Depuis le panneau « Gestion des positions et des démonstrations » (colonne
+de droite, sous le panneau du coach — voir `docs/contexte/finales.md`) :
+étape 1 « Une recette de démonstration », fichier `.pgn` ou texte collé à
+l'étape 2. Plus de finale à choisir au préalable dans la liste
+« Finales » : une fois le PGN fourni, la finale cible est retrouvée
+automatiquement par comparaison de sa position de départ (étape 4,
+ci-dessous), ou créée/choisie à ce moment-là. La vérification serveur
+réutilise ce module (`finale_demos.py`) et `finale_demo_add.py` (légalité
+de tous les coups, position de départ EXACTEMENT celle de la finale
+ciblée, taille maximale `config.FINALE_DEMO_AJOUT_MAX_OCTETS`, 200 Ko par
+défaut).
 
 - **Position de départ différente** : plutôt qu'un simple refus (cas d'un
   fichier à plusieurs parties, voir plus bas), une recette seule dont la
@@ -121,7 +123,12 @@ finale choisie, taille maximale `config.FINALE_DEMO_AJOUT_MAX_OCTETS`,
 L'association se fait automatiquement par comparaison de la position de
 départ (disposition des pièces + trait, compteurs de coups ignorés) —
 aucune entrée à ajouter dans `data/finales.json` ni ailleurs. Déposer un
-fichier dont la position de départ correspond suffit.
+fichier dont la position de départ correspond suffit. Depuis le panneau
+« Gestion... » (issue #187), cette même comparaison retrouve la finale
+cible d'une recette fournie par fichier/texte collé ; si aucune ne
+correspond, une nouvelle finale peut être créée avec cette position (ou
+la position de départ d'une finale existante remplacée) directement
+depuis l'écran, sans jamais toucher ce dossier à la main.
 
 Si plusieurs fichiers correspondent à la même position (issue #166) : les
 deux (ou plus) sont proposées à Alain dans un menu « Ligne » à côté de

@@ -174,16 +174,12 @@ class TestFinaleEtapesFinitionsClientStatique(unittest.TestCase):
 
     # ── Point 6 : messages redondants sous "Ajouter une recette PGN" ────
 
-    def test_demo_add_aide_masquee_pour_une_position_au_hasard(self):
-        fonction = extraire_bloc_accolades(self.finale_demo_add_js, "function updateFinaleDemoAddButton()")
-        self.assertIsNotNone(fonction)
-        # Jamais une fenêtre de caractères fixe (docs/contexte/tests.md) :
-        # la branche "finaleCurrentIsHasard" s'étend jusqu'au prochain
-        # "} else" rencontré, quelle que soit la longueur du commentaire
-        # qui l'accompagne.
-        branche = extraire_jusqu_au_repere(fonction, "finaleCurrentIsHasard", ["} else"])
-        self.assertIsNotNone(branche)
-        self.assertIn('aideEl.style.display = "none"', branche)
+    # test_demo_add_aide_masquee_pour_une_position_au_hasard a été retiré par
+    # l'issue #187 : updateFinaleDemoAddButton() et son bouton/aide dédiés
+    # ont disparu — l'ajout d'une recette ne dépend plus de la finale
+    # actuellement affichée (position au hasard ou non), puisque l'étape 4
+    # du panneau "Gestion des positions et des démonstrations" retrouve/crée
+    # la finale cible à partir du PGN lui-même (static/finale_gestion.js).
 
     def test_repetition_aide_masquee_pour_une_position_au_hasard(self):
         fonction = extraire_bloc_accolades(self.finales_js, "function updateFinaleRepetitionButton()")

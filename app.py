@@ -4730,13 +4730,12 @@ def on_finale_pgn_import_check_depart(data):
     emit("finale_pgn_import_check_depart_response", {"fen": board.fen(), **verif})
 
 
-@socketio.on("finale_pgn_import_save")
-def on_finale_pgn_import_save(data):
-    """Étape finale (points 5/6/7) : enregistre l'entrée choisie via
-    finales.add_finale (réutilisé tel quel, aucune nouvelle logique
-    d'écriture dans data/finales.json) et, si demandé et que la suite du
-    PGN à partir du point de départ choisi n'est pas vide, écrit un PGN de
-    démonstration (finale_pgn_import.ecrire_pgn_demo).
+def _finale_pgn_import_save_core(data) -> dict:
+    """Étape finale (points 5/6/7 de l'issue #163) : enregistre l'entrée
+    choisie via finales.add_finale (réutilisé tel quel, aucune nouvelle
+    logique d'écriture dans data/finales.json) et, si demandé et que la
+    suite du PGN à partir du point de départ choisi n'est pas vide, écrit
+    un PGN de démonstration (finale_pgn_import.ecrire_pgn_demo).
 
     Trois avertissements non bloquants mais chacun transmis en PREMIER
     SANS écrire quoi que ce soit : position nulle/perdante pour Alain,
@@ -4745,26 +4744,28 @@ def on_finale_pgn_import_save(data):
     correspondant (confirmer_position/confirmer_doublon/
     confirmer_demo_existante) pour que l'enregistrement ait réellement
     lieu. Revalide intégralement la partie/le point de départ (jamais de
-    confiance dans un résultat d'un appel précédent)."""
+    confiance dans un résultat d'un appel précédent).
+
+    Factorisée hors de on_finale_pgn_import_save par l'issue #187 (point 4)
+    pour être réutilisée par on_finale_gestion_recette_creer_finale
+    ("Créer une nouvelle finale avec cette position et cette recette" du
+    panneau "Gestion des positions et des démonstrations") SANS dupliquer
+    cette logique — retourne le dict de réponse, jamais d'émission directe,
+    pour que chaque appelant l'émette sur SON PROPRE événement (jamais le
+    même événement pour les deux, qui ferait réagir deux écouteurs clients
+    différents à la même réponse)."""
     partie, erreur = _finale_pgn_import_charger_partie_validee(data)
     if erreur:
-        emit("finale_pgn_import_save_response", erreur)
-        return
+        return erreur
     data = data or {}
 
     try:
         ply = int(data.get("ply", 0))
     except (TypeError, ValueError):
-        emit("finale_pgn_import_save_response", {
-            "error": "champs_invalides", "message": "Numéro de coup de départ invalide.",
-        })
-        return
+        return {"error": "champs_invalides", "message": "Numéro de coup de départ invalide."}
     board = finale_pgn_import.board_apres(partie, ply)
     if board is None:
-        emit("finale_pgn_import_save_response", {
-            "error": "champs_invalides", "message": "Numéro de coup de départ hors limites.",
-        })
-        return
+        return {"error": "champs_invalides", "message": "Numéro de coup de départ hors limites."}
 
     camp_alain  = (data.get("camp_alain") or "").strip()
     nom         = (data.get("nom") or "").strip()
@@ -4773,61 +4774,49 @@ def on_finale_pgn_import_save(data):
     utiliser_comme_demo = bool(data.get("utiliser_comme_demo", False))
 
     if not nom or camp_alain not in ("blancs", "noirs"):
-        emit("finale_pgn_import_save_response", {
-            "error": "champs_invalides", "message": "Nom ou camp invalide.",
-        })
-        return
+        return {"error": "champs_invalides", "message": "Nom ou camp invalide."}
     if categorie not in finales.CATEGORIES:
-        emit("finale_pgn_import_save_response", {
-            "error": "categorie_invalide", "message": "Catégorie invalide.",
-        })
-        return
+        return {"error": "categorie_invalide", "message": "Catégorie invalide."}
 
     fen = board.fen()
 
     verif = _verifier_position_depart_finale(board, camp_alain)
     if verif["verdict"] in ("nulle", "perdant") and not data.get("confirmer_position"):
         adjectif = "nulle" if verif["verdict"] == "nulle" else "perdante"
-        emit("finale_pgn_import_save_response", {
+        return {
             "error": "position_nulle_ou_perdante",
             "message": (
                 f"La position de départ choisie semble {adjectif} pour le "
                 f"camp d'Alain ({verif['verdict_source']}) — enregistrer quand même ?"
             ),
             **verif,
-        })
-        return
+        }
 
     doublon = finale_pgn_import.trouver_doublon(fen, categorie, finales.get_finales())
     if doublon and not data.get("confirmer_doublon"):
-        emit("finale_pgn_import_save_response", {
+        return {
             "error": "doublon",
             "message": (
                 f"Une entrée existe déjà pour cette position dans cette liste "
                 f"({doublon['nom']!r}) — enregistrer quand même ?"
             ),
-        })
-        return
+        }
 
     suite = finale_pgn_import.suite_moves_san(partie, ply) if utiliser_comme_demo else []
     if suite:
         demo_existante = finale_pgn_import.demo_existante_pour(fen)
         if demo_existante and not data.get("confirmer_demo_existante"):
-            emit("finale_pgn_import_save_response", {
+            return {
                 "error": "demo_existante",
                 "message": (
                     f"Un PGN de démonstration existe déjà pour cette position "
                     f"({demo_existante.name}) — en ajouter un second quand même ?"
                 ),
-            })
-            return
+            }
 
     entry = finales.add_finale(fen, camp_alain, nom, description, categorie=categorie)
     if not entry:
-        emit("finale_pgn_import_save_response", {
-            "error": "champs_invalides", "message": "FEN, nom ou camp invalide.",
-        })
-        return
+        return {"error": "champs_invalides", "message": "FEN, nom ou camp invalide."}
 
     demo_enregistree = None
     if suite:
@@ -4842,13 +4831,29 @@ def on_finale_pgn_import_save(data):
         chemin = finale_pgn_import.ecrire_pgn_demo(nom, fen, suite, commentaire_intro, commentaires)
         demo_enregistree = chemin.name
 
-    emit("finale_pgn_import_save_response", {
+    return {
         "id": entry["id"],
         "nom": entry["nom"],
         "categorie": categorie,
         "demo_enregistree": demo_enregistree,
         "finales": [_finale_entry_pour_client(e) for e in finales.get_finales()],
-    })
+    }
+
+
+@socketio.on("finale_pgn_import_save")
+def on_finale_pgn_import_save(data):
+    emit("finale_pgn_import_save_response", _finale_pgn_import_save_core(data))
+
+
+@socketio.on("finale_gestion_recette_creer_finale")
+def on_finale_gestion_recette_creer_finale(data):
+    """Panneau "Gestion des positions et des démonstrations" (issue #187,
+    point 4) : bouton "Créer une nouvelle finale avec cette position et
+    cette recette" — réutilise _finale_pgn_import_save_core TELLE QUELLE
+    (même vérifications/écriture que l'import de partie), sur un événement
+    dédié pour que sa réponse ne soit jamais reçue par l'écouteur client de
+    l'import PGN classique (finale_pgn_import.js)."""
+    emit("finale_gestion_recette_creer_finale_response", _finale_pgn_import_save_core(data))
 
 
 # =============================================================================
@@ -4876,6 +4881,50 @@ def on_finale_pgn_import_save(data):
 # commence par un coup de l'adversaire est retrouvée normalement, plus
 # aucune limite à signaler.
 # =============================================================================
+
+@socketio.on("finale_demo_add_trouver_finale")
+def on_finale_demo_add_trouver_finale(data):
+    """Panneau "Gestion des positions et des démonstrations" (issue #187,
+    point 6) : étape 4 ("rattachement à une finale") d'une recette fournie
+    par fichier/texte collé, AVANT tout enregistrement — trouve, EN LECTURE
+    SEULE, la finale de la bibliothèque dont la position de départ
+    correspond à celle de la recette (même comparaison que
+    finale_pgn_import.trouver_doublon/finale_demos.position_cle : disposition
+    des pièces + trait, compteurs de coups ignorés), réutilisée TELLE QUELLE.
+    N'écrit jamais rien dans data/finales.json ni ailleurs — seule la lecture
+    existante (finale_pgn_import.lister_parties/charger_partie,
+    finales.get_finales) est utilisée."""
+    pgn = ((data or {}).get("pgn") or "")
+    if not pgn.strip():
+        emit("finale_demo_add_trouver_finale_response", {
+            "error": "vide", "message": "Aucun contenu PGN fourni.",
+        })
+        return
+    if len(pgn.encode("utf-8")) > config.FINALE_DEMO_AJOUT_MAX_OCTETS:
+        emit("finale_demo_add_trouver_finale_response", {
+            "error": "trop_gros",
+            "message": (
+                f"Le texte dépasse la taille maximale acceptée "
+                f"({config.FINALE_DEMO_AJOUT_MAX_OCTETS // 1000} Ko)."
+            ),
+        })
+        return
+
+    partie = finale_pgn_import.charger_partie(pgn, 0)
+    if partie is None or not partie.valide or not partie.fen_depart:
+        emit("finale_demo_add_trouver_finale_response", {
+            "error": "non_pgn",
+            "message": (partie.erreur if partie else None) or "Texte non reconnu comme PGN (aucune partie valide trouvée).",
+        })
+        return
+
+    trouvee = finale_pgn_import.trouver_doublon(partie.fen_depart, "finale", finales.get_finales())
+    emit("finale_demo_add_trouver_finale_response", {
+        "fen_depart": partie.fen_depart,
+        "finale_id": trouvee["id"] if trouvee else None,
+        "finale_nom": trouvee["nom"] if trouvee else None,
+    })
+
 
 @socketio.on("finale_demo_add_save")
 def on_finale_demo_add_save(data):

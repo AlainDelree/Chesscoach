@@ -335,8 +335,13 @@ class TestFinalePoseClientStatique(unittest.TestCase):
         cls.html = (PROJECT_DIR / "templates" / "index.html").read_text()
 
     def test_bouton_poser_une_position_present(self):
-        self.assertIn('id="finale-pose-toggle-btn"', self.html)
-        self.assertIn('onclick="toggleFinalePosePanel()"', self.html)
+        # Issue #187 : plus de bouton dédié dans la colonne centrale — le
+        # panneau #finale-pose-panel est désormais ouvert depuis le
+        # panneau "Gestion des positions et des démonstrations" (radio
+        # "Position sur l'échiquier", static/finale_gestion.js), via
+        # openFinalePosePanel() (inchangée, toujours définie ici).
+        self.assertIn("function openFinalePosePanel", self.js)
+        self.assertIn('id="finale-pose-panel"', self.html)
 
     def test_panneau_pose_present_avec_palette_et_trash(self):
         self.assertIn('id="finale-pose-panel"', self.html)

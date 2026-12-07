@@ -1,12 +1,16 @@
 /*
- * finale_demo_add.js — ChessCoach (issue #178)
+ * finale_demo_add.js — ChessCoach (issue #178, relocalisé par l'issue #187)
  *
- * Bouton "Ajouter une recette PGN" du mode "Travail de finales" (groupe
- * "Démonstration", à côté de "Voir une démonstration") : choix d'un
- * fichier .pgn depuis l'appareil ou zone de texte pour en coller un,
- * enregistré comme nouvelle ligne de démonstration pour la finale
- * ACTUELLEMENT CHOISIE dans la liste "Finales" (finale-select) — jamais un
- * mat/une position posée/importée/tirée au hasard (updateFinaleDemoAddButton).
+ * Mécanisme d'ajout d'une recette de démonstration du mode "Travail de
+ * finales" : choix d'un fichier .pgn depuis l'appareil ou zone de texte pour
+ * en coller un, enregistré comme nouvelle ligne de démonstration pour une
+ * finale de la bibliothèque — PAS nécessairement pré-choisie dans la liste
+ * "Finales" depuis l'issue #187 (point 4) : le finale_id est désormais
+ * toujours fourni explicitement par static/finale_gestion.js (étape 4,
+ * "rattachement à une finale"), qui l'a trouvé automatiquement ou créé/
+ * choisi juste avant d'appeler finaleDemoAddSave() ci-dessous. Affiché
+ * depuis le panneau "Gestion des positions et des démonstrations" (colonne
+ * de droite), plus un bouton/une zone dédiés dans la colonne centrale.
  *
  * Distinct de finale_pgn_import.js (qui ajoute une NOUVELLE finale à
  * data/finales.json) : ici, la finale existe déjà, seule une ligne de
@@ -20,49 +24,6 @@ const FINALE_DEMO_ADD_MAX_OCTETS = 200000; // cf. config.FINALE_DEMO_AJOUT_MAX_O
 function _finaleDemoAddSetStatus(texte) {
   const el = document.getElementById("finale-demo-add-status");
   if (el) el.textContent = texte || "";
-}
-
-// ── Disponibilité du bouton (point 1 de l'issue) ────────────────────────
-//
-// Mêmes conditions que "Position au hasard" (updateFinaleRandomButton,
-// finale_hasard.js) pour "une finale de la liste Finales, jamais un mat/
-// une position posée/importée/tirée au hasard" — PLUS jamais pendant une
-// démonstration/répétition guidée déjà en cours (appelée depuis
-// updateFinaleDemoToggleButton, finales.js, qui change exactement dans ces
-// cas-là).
-function updateFinaleDemoAddButton() {
-  const btn = document.getElementById("finale-demo-add-toggle-btn");
-  if (!btn) return;
-
-  const selectEl = document.getElementById("finale-select");
-  const idChoisi = selectEl ? selectEl.value : "";
-  const uneFinaleChoisieDansLaListe = !!idChoisi && finaleActiveSelectId === "finale-select";
-  const disponible = uneFinaleChoisieDansLaListe && !finaleCurrentIsPose
-    && !finaleDemoActive && !finaleRepetitionActive;
-
-  btn.disabled = !disponible;
-  if (!disponible) closeFinaleDemoAddPanel();
-
-  const aideEl = document.getElementById("finale-demo-add-aide");
-  if (!aideEl) return;
-  if (disponible) {
-    aideEl.style.display = "none";
-  } else if (finaleDemoActive || finaleRepetitionActive) {
-    aideEl.textContent = "Indisponible pendant une démonstration ou une répétition guidée en cours.";
-    aideEl.style.display = "";
-  } else if (finaleCurrentIsHasard) {
-    // Issue #181, point 6 : déjà expliqué par #finale-demo-hasard-aide,
-    // juste au-dessus dans le même groupe "Démonstration" ("la recette/la
-    // démonstration partent d'une position précise") — jamais répété ici,
-    // pour ne plus empiler deux phrases qui disent la même chose.
-    aideEl.style.display = "none";
-  } else if (finaleCurrentIsPose) {
-    aideEl.textContent = "Indisponible pour une position posée ou importée : choisissez une finale dans la liste « Finales ».";
-    aideEl.style.display = "";
-  } else {
-    aideEl.textContent = "Choisissez d'abord une finale dans la liste « Finales » (indisponible pour un mat).";
-    aideEl.style.display = "";
-  }
 }
 
 // ── Ouverture/fermeture du panneau ──────────────────────────────────────
@@ -87,6 +48,7 @@ function openFinaleDemoAddPanel() {
 function closeFinaleDemoAddPanel() {
   const panel = document.getElementById("finale-demo-add-panel");
   if (panel) panel.style.display = "none";
+  _finaleDemoAddLastFinaleId = null;
 }
 
 // ── Fichier ou texte collé (point 2 de l'issue) ─────────────────────────
@@ -117,14 +79,27 @@ function onFinaleDemoAddFileChange(event) {
 // recette se cherche désormais depuis la position de départ, plus aucune
 // limite à signaler) ──────────────────
 
-function finaleDemoAddSave(confirmations) {
+// Finale ciblée par le dernier appel de finaleDemoAddSave() — mémorisée
+// pour que les confirmations ci-dessous (position_differente/
+// verdict_nouvelle_position, socket.on("finale_demo_add_save_response"))
+// puissent relancer l'enregistrement sur LA MÊME finale sans que le serveur
+// ait besoin de la renvoyer dans sa réponse.
+let _finaleDemoAddLastFinaleId = null;
+
+// `finaleIdOverride` (issue #187, point 4) : finale trouvée/créée/choisie par
+// l'étape 4 du panneau "Gestion des positions et des démonstrations"
+// (static/finale_gestion.js) — toujours fourni par ses appelants depuis
+// cette issue (plus de finale pré-choisie dans la liste "Finales" pour
+// ajouter une recette), sauf lors d'une confirmation qui relance le même
+// appel (finaleIdOverride alors absent, repli sur _finaleDemoAddLastFinaleId).
+function finaleDemoAddSave(confirmations, finaleIdOverride) {
   confirmations = confirmations || {};
-  const selectEl = document.getElementById("finale-select");
-  const finaleId = selectEl ? selectEl.value : "";
+  const finaleId = finaleIdOverride || _finaleDemoAddLastFinaleId || "";
   if (!finaleId) {
-    _finaleDemoAddSetStatus("Choisissez d'abord une finale dans la liste « Finales ».");
+    _finaleDemoAddSetStatus("Aucune finale à rattacher — revérifiez l'étape 4.");
     return;
   }
+  _finaleDemoAddLastFinaleId = finaleId;
   const ta = document.getElementById("finale-demo-add-textarea");
   const texte = ta ? ta.value : "";
   if (!texte || !texte.trim()) {
@@ -167,6 +142,7 @@ document.addEventListener("DOMContentLoaded", () => {
         finaleDemoAddSave({ confirmer_remplacement_position: true });
       } else {
         _finaleDemoAddSetStatus("Enregistrement annulé.");
+        if (typeof _finaleGestionResetRecetteEtape4 === "function") _finaleGestionResetRecetteEtape4();
       }
       return;
     }
@@ -177,6 +153,7 @@ document.addEventListener("DOMContentLoaded", () => {
         });
       } else {
         _finaleDemoAddSetStatus("Enregistrement annulé.");
+        if (typeof _finaleGestionResetRecetteEtape4 === "function") _finaleGestionResetRecetteEtape4();
       }
       return;
     }
@@ -186,6 +163,7 @@ document.addEventListener("DOMContentLoaded", () => {
         msg += " " + data.details.map((d) => `${d.titre} (${d.raison})`).join("; ") + ".";
       }
       _finaleDemoAddSetStatus(msg);
+      if (typeof _finaleGestionResetRecetteEtape4 === "function") _finaleGestionResetRecetteEtape4();
       return;
     }
 
@@ -203,6 +181,7 @@ document.addEventListener("DOMContentLoaded", () => {
       msg += " Position de départ de la finale remplacée — « Recommencer cette finale » pour la voir.";
     }
     _finaleDemoAddSetStatus(msg);
+    if (typeof _finaleGestionResetRecetteEtape4 === "function") _finaleGestionResetRecetteEtape4();
     if (data.nb_acceptees > 0) closeFinaleDemoAddPanel();
   });
 });

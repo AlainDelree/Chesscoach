@@ -81,7 +81,7 @@ def test_html_finale_description_masquee():
 
 
 def test_html_trois_groupes_et_menu_ajout():
-    print("\nTest 3 : trois groupes étiquetés + menu repliable 'Ajouter une position'...")
+    print("\nTest 3 : trois groupes étiquetés + panneau 'Gestion des positions et des démonstrations'...")
     html = (PROJECT_DIR / "templates" / "index.html").read_text()
     panel = _extract_block(html, 'id="tab-panel-finale"', ['id="tab-panel-exercise"', 'id="editor-panel"'])
     if panel is None:
@@ -94,21 +94,29 @@ def test_html_trois_groupes_et_menu_ajout():
             return False
     print("  ✓ Les trois étiquettes de groupe ('Jouer'/'Démonstration'/'Aides') sont présentes")
 
-    if 'id="finale-add-position-toggle-btn"' not in panel or 'onclick="toggleFinaleAddPositionMenu()"' not in panel:
-        print("  ✗ Bouton 'Ajouter une position' absent/non câblé")
-        return False
-    menu = _extract_block(panel, 'id="finale-add-position-menu"', ["<!-- Groupe \"Aides\""])
-    if menu is None:
-        print("  ✗ #finale-add-position-menu non trouvé")
-        return False
-    if "display:none" not in menu[:80]:
-        print("  ✗ #finale-add-position-menu n'est pas replié par défaut")
-        return False
-    for id_ in ("finale-pgn-import-toggle-btn", "finale-pose-toggle-btn"):
-        if id_ not in menu:
-            print(f"  ✗ #{id_} n'est pas dans le menu 'Ajouter une position'")
+    # Issue #187 : l'ancien bouton/menu "Ajouter une position" de la colonne
+    # centrale a été remplacé par le panneau "Gestion des positions et des
+    # démonstrations" dans la colonne de droite (sous le panneau du coach) ;
+    # il ne doit plus rester trace de l'ancien menu dans #tab-panel-finale.
+    for ancien_id in ("finale-add-position-toggle-btn", "finale-add-position-menu"):
+        if ancien_id in panel:
+            print(f"  ✗ L'ancien #{ancien_id} est encore présent dans #tab-panel-finale")
             return False
-    print("  ✓ 'Importer un PGN' et 'Poser une position' sont bien dans le menu repliable, fermé par défaut")
+    print("  ✓ L'ancien menu 'Ajouter une position' a bien disparu de la colonne centrale")
+
+    if 'id="finale-gestion-toggle-btn"' not in html or 'onclick="toggleFinaleGestionPanel()"' not in html:
+        print("  ✗ Bouton du panneau 'Gestion des positions et des démonstrations' absent/non câblé")
+        return False
+    debut_gestion = html.find('id="finale-gestion-panel"')
+    if debut_gestion == -1:
+        print("  ✗ #finale-gestion-panel absent")
+        return False
+    gestion = html[debut_gestion:]
+    for id_ in ("finale-pgn-import-panel", "finale-pose-panel", "finale-demo-add-panel"):
+        if id_ not in gestion:
+            print(f"  ✗ #{id_} n'est pas dans le panneau 'Gestion des positions et des démonstrations'")
+            return False
+    print("  ✓ 'Importer un PGN', 'Poser une position' et 'Ajouter une recette' sont dans le panneau de gestion")
 
     # "Modifier la position"/"Enregistrer dans une liste" restent dans le
     # groupe "Jouer" (concernent la position ACTIVE, pas une à ajouter).
@@ -141,12 +149,25 @@ def test_js_enonce_sans_doublon_dans_annonce_coach():
 
     for fn in (
         "_finaleSetStatement", "_finaleRenderStatementDesc", "toggleFinaleStatementDesc",
-        "_finaleUpdateStatementTrait", "toggleFinaleAddPositionMenu", "_finaleEnsureAddPositionMenuOpen",
+        "_finaleUpdateStatementTrait",
     ):
         if f"function {fn}" not in js:
             print(f"  ✗ {fn} non trouvée dans finales.js")
             return False
-    print("  ✓ Les fonctions attendues de l'énoncé/du menu 'Ajouter une position' sont définies")
+    print("  ✓ Les fonctions attendues de l'énoncé sont définies")
+
+    # Issue #187 : l'ancien menu repliable "Ajouter une position" (et
+    # toggleFinaleAddPositionMenu()) a disparu de finales.js — remplacé par
+    # le panneau "Gestion des positions et des démonstrations"
+    # (_finaleEnsureAddPositionMenuOpen() vit désormais dans finale_gestion.js).
+    if "function toggleFinaleAddPositionMenu" in js:
+        print("  ✗ toggleFinaleAddPositionMenu, obsolète, est encore définie dans finales.js")
+        return False
+    gestion_js = (PROJECT_DIR / "static" / "finale_gestion.js").read_text()
+    if "function _finaleEnsureAddPositionMenuOpen" not in gestion_js:
+        print("  ✗ _finaleEnsureAddPositionMenuOpen non trouvée dans finale_gestion.js")
+        return False
+    print("  ✓ _finaleEnsureAddPositionMenuOpen vit désormais dans finale_gestion.js")
 
     started = _extract_block(js, 'socket.on("finale_started"', ['socket.on("finale_demo_started"'])
     if started is None or "_finaleSetStatement(data.nom, data.description, finaleCampAlain)" not in started:
@@ -278,7 +299,7 @@ def test_css_classes_presentes():
     for cls in (
         ".finale-statement", ".finale-statement-nom", ".finale-statement-desc",
         ".finale-statement-desc.finale-statement-desc-clamped", ".finale-group-label",
-        "#finale-add-position-menu", ".coach-drawer-collapsed #coach-history",
+        ".coach-drawer-collapsed #coach-history",
     ):
         if cls not in css:
             print(f"  ✗ Règle CSS {cls} absente")
@@ -295,8 +316,8 @@ def test_non_regression_identifiants_existants():
         "finale-restart-btn", "finale-reculer-complet-btn", "finale-pose-edit-again-btn",
         "finale-demo-toggle-btn", "finale-demo-ligne-wrap", "finale-demo-ligne-select",
         "finale-demo-prev-btn", "finale-demo-next-btn",
-        "finale-pgn-import-toggle-btn", "finale-pgn-import-panel",
-        "finale-pose-toggle-btn", "finale-pose-panel", "finale-pose-save-panel",
+        "finale-pgn-import-panel",
+        "finale-pose-panel", "finale-pose-save-panel",
         "finale-afficher-hachures", "finale-afficher-indice", "finale-afficher-coup-du",
         "finale-status", "shared-reprendre-btn",
     )

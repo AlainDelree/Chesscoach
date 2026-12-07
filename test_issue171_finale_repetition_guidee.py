@@ -136,7 +136,7 @@ class TestFinaleRepetitionClientStatique(unittest.TestCase):
     def test_bouton_repetition_present_dans_le_groupe_demonstration(self):
         start = self.html.find('id="finale-group-demo"')
         self.assertNotEqual(start, -1)
-        end = self.html.find('id="finale-group-add-position"', start)
+        end = self.html.find('id="finale-group-aides"', start)
         bloc = self.html[start:end]
         self.assertIn('id="finale-repetition-start-btn"', bloc)
         self.assertIn('onclick="startFinaleRepetition()"', bloc)

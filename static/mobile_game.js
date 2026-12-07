@@ -44,6 +44,13 @@ function isGameUiActive() {
 // fixe avec le plateau (point 1/5) dans le bon ordre visuel.
 const GAME_ALWAYS_RELOCATE = [
   ["coach-drawer-panel",  "game-tab-panel-coach"],
+  // Issue #187, point 1 : panneau "Gestion des positions et des
+  // démonstrations" (mode finale uniquement — display:none dans les trois
+  // autres modes de partie, _finaleGestionApplyForMode(), board.js) :
+  // juste après le panneau du coach sur mobile, même ordre que sur grand
+  // écran (DANS #coach-column, juste après #coach-drawer-panel) — aucune
+  // nouvelle règle d'affichage mobile, seulement ce déplacement de nœud DOM.
+  ["finale-gestion-panel", "game-tab-panel-coach"],
   ["game-coach-lines",    "game-tab-panel-lignes"],
   ["game-analysis-panel", "game-tab-panel-analyse"],
   ["historique",          "game-tab-panel-coups"],
