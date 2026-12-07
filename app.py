@@ -4206,6 +4206,19 @@ def on_opening_move(data):
 # Stockfish. _finale_demo_comment_info(cursor) ci-dessous est le SEUL point
 # qui les lit, pour ne jamais diverger entre finale_demo_started/
 # finale_demo_next/finale_demo_prev.
+# _finale_fen_depart (issue #184) : position de DÉPART de la finale/
+# position posée actuellement active — FEN de entry["fen"] (bibliothèque)
+# ou de la position posée/importée, mémorisée UNE SEULE FOIS par
+# on_finale_start/on_finale_start_position, AVANT tout coup d'ouverture
+# automatique de l'adversaire. Seule base désormais utilisée pour chercher
+# une recette de démonstration (_finale_lignes_demo_depart ci-dessous) —
+# jamais la position courante, déjà avancée par des coups joués ou par une
+# démonstration en cours : c'est elle qui rend la disponibilité des étapes
+# 1 à 3/le menu "Ligne" stable pendant toute la partie, et qui permet de
+# retrouver une recette qui commence par un coup de l'adversaire (plus de
+# coup d'ouverture séparé à "deviner" côté recherche de fichier).
+_finale_fen_depart: str | None = None
+
 _finale_camp_alain: str | None = None
 _finale_camp_perdant: bool | None = None
 _finale_nom: str | None = None
@@ -4444,10 +4457,30 @@ def _finale_lignes_demo_pour_client(board: chess.Board) -> list[dict]:
     """Liste des lignes de démonstration pour la position `board` (issue
     #166, point 1), transmise telle quelle (finale_demos.lister_lignes_demo
     renvoie déjà des dicts au format attendu par le client — fichier/titre/
-    nb_demi_coups/valide/raison_invalide). Envoyée avec finale_started/
-    finale_demo_started/finale_demo_stopped : chacun de ces événements fixe
-    la "position courante" à partir de laquelle une démonstration
-    repartirait si on cliquait "Voir une démonstration" à cet instant."""
+    nb_demi_coups/valide/raison_invalide). Appelée avec la position de
+    DÉPART (issue #184 : jamais une position déjà avancée — voir
+    _finale_lignes_demo_depart ci-dessous pour le cas courant, celui-ci
+    reste utilisé tel quel là où `board` est déjà, par construction, celui
+    d'une finale de bibliothèque précise plutôt que de l'état serveur
+    courant, ex. on_finale_demo_add_save)."""
+    return finale_demos.lister_lignes_demo(board)
+
+
+def _finale_lignes_demo_depart() -> list[dict]:
+    """Lignes de démonstration pour la position de DÉPART de la finale/
+    position posée actuellement active (issue #184, _finale_fen_depart,
+    fixée une seule fois par on_finale_start/on_finale_start_position,
+    AVANT tout coup d'ouverture automatique) — jamais la position
+    courante, déjà avancée par des coups joués ou par une démonstration en
+    cours. Liste vide si aucune finale n'est active ou si la FEN mémorisée
+    est devenue invalide (cas limite, ne devrait jamais arriver en
+    pratique)."""
+    if not _finale_fen_depart:
+        return []
+    try:
+        board = chess.Board(_finale_fen_depart)
+    except ValueError:
+        return []
     return finale_demos.lister_lignes_demo(board)
 
 
@@ -4826,7 +4859,7 @@ def on_finale_pgn_import_save(data):
 # ci-dessus : chaque appel revalide tout depuis zéro (texte PGN complet
 # retransmis, jamais de confiance dans un résultat d'un appel précédent).
 #
-# Trois confirmations non bloquantes, chacune transmise en PREMIER SANS
+# Deux confirmations non bloquantes, chacune transmise en PREMIER SANS
 # jamais rien écrire ni modifier data/finales.json :
 #   - confirmer_remplacement_position (point 3 bis) : la recette part d'une
 #     autre position que la finale choisie — remplacer la position de
@@ -4835,17 +4868,18 @@ def on_finale_pgn_import_save(data):
 #     accepté, la NOUVELLE position semble nulle/perdante pour le camp
 #     d'Alain (_verifier_position_depart_finale, réutilisée telle quelle) —
 #     remplacer quand même ?
-#   - confirmer_trait_adversaire (point 3 ter) : la recette commence par un
-#     coup de l'adversaire — elle ne sera pas retrouvée par "Voir une
-#     démonstration"/"Répétition guidée" tant que la finale fait jouer
-#     l'ordinateur en premier (bug connu, hors périmètre de cette issue,
-#     voir docs/contexte/finales.md) — enregistrer quand même ?
+# Issue #184 : la troisième confirmation d'avant cette issue
+# (confirmer_trait_adversaire, "Noirs en premier") a été retirée — la
+# recette se cherche désormais toujours depuis la position de DÉPART (voir
+# on_finale_demo_start/_finale_lignes_demo_depart), donc une recette qui
+# commence par un coup de l'adversaire est retrouvée normalement, plus
+# aucune limite à signaler.
 # =============================================================================
 
 @socketio.on("finale_demo_add_save")
 def on_finale_demo_add_save(data):
     """Bouton "Ajouter une recette PGN" (issue #178) : voir le commentaire
-    ci-dessus pour les trois confirmations non bloquantes. `data` ne porte
+    ci-dessus pour les deux confirmations non bloquantes. `data` ne porte
     jamais de chemin/nom de fichier (seulement finale_id/pgn/les drapeaux de
     confirmation) — le nom du fichier écrit est TOUJOURS construit par le
     programme (finale_demo_add.nommer_fichier_demo, numéro libre suivant +
@@ -4855,7 +4889,6 @@ def on_finale_demo_add_save(data):
     pgn = data.get("pgn") or ""
     confirmer_remplacement_position = bool(data.get("confirmer_remplacement_position"))
     confirmer_verdict_nouvelle_position = bool(data.get("confirmer_verdict_nouvelle_position"))
-    confirmer_trait_adversaire = bool(data.get("confirmer_trait_adversaire"))
     position_remplacee = False
 
     entry = finales.get_finale_by_id(finale_id) if finale_id else None
@@ -4953,22 +4986,6 @@ def on_finale_demo_add_save(data):
             })
             return
 
-        # Point 3 ter, vérifié AVANT toute écriture (y compris le
-        # remplacement de la position de départ de la finale, juste
-        # dessous) : si Alain annule à cette étape, rien ne doit avoir été
-        # modifié — jamais de position remplacée "à moitié confirmée".
-        camp_alain_color_nouvelle = chess.WHITE if camp_alain == "blancs" else chess.BLACK
-        if board_nouvelle.turn != camp_alain_color_nouvelle and not confirmer_trait_adversaire:
-            emit("finale_demo_add_save_response", {
-                "error": "trait_adversaire",
-                "message": (
-                    "Cette recette commence par un coup de l'adversaire ; elle ne sera pas "
-                    "trouvée tant que la finale fait jouer l'ordinateur en premier. Faire "
-                    "partir la recette avec le trait à votre camp."
-                ),
-            })
-            return
-
         nouvelle_entry = finales.modifier_fen(entry["id"], board_nouvelle.fen())
         if nouvelle_entry is None:
             emit("finale_demo_add_save_response", {
@@ -4992,21 +5009,6 @@ def on_finale_demo_add_save(data):
             "error": "aucune_ligne_valide",
             "message": "Aucune ligne n'a pu être ajoutée.",
             "details": details,
-        })
-        return
-
-    # Point 3 ter : la recette part-elle avec le trait à l'adversaire ? Même
-    # position pour toutes les parties "matching" (déjà filtrées sur la
-    # même position de départ) — un seul calcul suffit.
-    camp_alain_color = chess.WHITE if camp_alain == "blancs" else chess.BLACK
-    if board_finale.turn != camp_alain_color and not confirmer_trait_adversaire:
-        emit("finale_demo_add_save_response", {
-            "error": "trait_adversaire",
-            "message": (
-                "Cette recette commence par un coup de l'adversaire ; elle ne sera pas "
-                "trouvée tant que la finale fait jouer l'ordinateur en premier. Faire "
-                "partir la recette avec le trait à votre camp."
-            ),
         })
         return
 
@@ -5175,7 +5177,7 @@ def on_finale_start_position(data):
     correspondent qu'à la position de départ RÉELLE de la finale, jamais à
     un tirage aléatoire) — aucune autre différence de traitement serveur."""
     global _finale_camp_alain, _finale_camp_perdant, _finale_nom, _finale_description, _finale_demo_active, _finale_demo_board
-    global _finale_repetition_active
+    global _finale_repetition_active, _finale_fen_depart
 
     if not engine_manager:
         emit("finale_error", {"error": "stockfish_indisponible"})
@@ -5216,13 +5218,10 @@ def on_finale_start_position(data):
     _finale_description = description
     _finale_demo_active = False
     _finale_demo_board = None
-
-    coup_ouverture = None
-    if board.turn != camp_alain_color and not board.is_game_over():
-        move = engine_manager.get_move_finales(board, think_time=0.5)
-        if move:
-            board.push(move)
-            coup_ouverture = move.uci()
+    # Issue #184 : position de départ mémorisée ICI, AVANT le coup
+    # d'ouverture éventuel ci-dessous — voir le commentaire de
+    # _finale_fen_depart (déclaration des globales).
+    _finale_fen_depart = board.fen()
 
     # Issue #175, point 1 : jamais de ligne de démonstration pour une
     # position au hasard (aucun PGN n'a de raison de correspondre à des
@@ -5230,6 +5229,16 @@ def on_finale_start_position(data):
     # improbable réactiver le menu "Ligne"/la démonstration malgré la
     # désactivation côté client.
     hasard = bool((data or {}).get("hasard", False))
+    # Issue #184 : calculée depuis la position de départ (board, avant le
+    # coup d'ouverture poussé ci-dessous), jamais la position déjà avancée.
+    lignes_demo = [] if hasard else _finale_lignes_demo_pour_client(board)
+
+    coup_ouverture = None
+    if board.turn != camp_alain_color and not board.is_game_over():
+        move = engine_manager.get_move_finales(board, think_time=0.5)
+        if move:
+            board.push(move)
+            coup_ouverture = move.uci()
 
     emit("finale_started", {
         "fen": board.fen(),
@@ -5243,7 +5252,7 @@ def on_finale_start_position(data):
         "king_restricted_squares": _finale_restricted_king_squares(board, _finale_camp_perdant),
         "position_posee": True,
         "position_hasard": hasard,
-        "lignes_demo": [] if hasard else _finale_lignes_demo_pour_client(board),
+        "lignes_demo": lignes_demo,
     })
 
 
@@ -5331,7 +5340,7 @@ def on_finale_start(data):
     que son roi, pour les cases hachurées) reste toujours déterminé par la
     définition de la finale, jamais par ce choix."""
     global _finale_camp_alain, _finale_camp_perdant, _finale_nom, _finale_description, _finale_demo_active, _finale_demo_board
-    global _finale_repetition_active
+    global _finale_repetition_active, _finale_fen_depart
 
     if not engine_manager:
         emit("finale_error", {"error": "stockfish_indisponible"})
@@ -5359,6 +5368,11 @@ def on_finale_start(data):
 
     board = chess.Board(entry["fen"])
     camp_alain_color = chess.WHITE if _finale_camp_alain == "blancs" else chess.BLACK
+    # Issue #184 : position de départ mémorisée ICI, AVANT le coup
+    # d'ouverture éventuel ci-dessous — voir le commentaire de
+    # _finale_fen_depart (déclaration des globales).
+    _finale_fen_depart = board.fen()
+    lignes_demo = _finale_lignes_demo_pour_client(board)
     coup_ouverture = None
     if board.turn != camp_alain_color and not board.is_game_over():
         move = engine_manager.get_move_finales(board, think_time=0.5)
@@ -5376,55 +5390,55 @@ def on_finale_start(data):
         "description": _finale_description,
         "coup_ouverture": coup_ouverture,
         "king_restricted_squares": _finale_restricted_king_squares(board, _finale_camp_perdant),
-        "lignes_demo": _finale_lignes_demo_pour_client(board),
+        "lignes_demo": lignes_demo,
     })
 
 
 @socketio.on("finale_demo_start")
 def on_finale_demo_start(data):
-    """Bouton "Voir une démonstration" (issue #28) : Stockfish contrôlera les
-    deux camps via finale_demo_next (un demi-coup à la fois, sur clic "Coup
+    """Bouton "Voir une démonstration"/"Recommencer l'étape" à l'étape 1
+    (issue #28, revu par l'issue #184) : Stockfish contrôlera les deux
+    camps via finale_demo_next (un demi-coup à la fois, sur clic "Coup
     suivant" — aucun coup n'est joué ici, contrairement à finale_start dont
     le coup d'ouverture automatique n'aurait pas de sens en démonstration
-    pure).
+    pure) — SAUF le premier coup d'une recette PGN qui commence par un coup
+    de l'adversaire, lu dans la ligne comme n'importe quel autre, jamais
+    rejoué séparément.
 
-    Issue #36 : repart de la position actuellement affichée côté client
-    (data["fen"], transmise par startFinaleDemo() dès qu'une partie est déjà
-    chargée pour cette finale — coups joués par Alain et/ou par une
-    précédente démonstration), pas systématiquement de la position de départ
-    de data/finales.json. Le client n'envoie ce champ que lorsqu'une partie
-    est effectivement en cours ; sinon (aucune partie encore chargée, ou FEN
-    invalide) on retombe sur la FEN de départ de la finale, comportement
-    inchangé.
+    Issue #184 : la recette se cherche désormais TOUJOURS à partir de la
+    position de DÉPART de la finale/position posée (_finale_fen_depart,
+    fixée au lancement — jamais la position courante déjà avancée par des
+    coups joués, contrairement au comportement d'avant cette issue qui
+    cherchait depuis data["fen"], la position affichée côté client). Si une
+    ligne valide existe pour cette position, la démonstration en repart
+    TOUJOURS (ligne choisie — data["ligne_demo"] — conservée), abandonnant
+    proprement toute partie déjà en cours : rien n'est fusionné avec
+    data["fen"]. Sinon (aucune recette pour la position de départ),
+    comportement inchangé : repli Stockfish depuis data["fen"] si une
+    partie est déjà en cours, sinon la position de départ de bibliothèque,
+    avec le message explicite habituel (_finale_demo_source_message).
 
-    Issue #162 : cherche un PGN de démonstration pour cette position de
-    départ et, s'il est valide, joue cette ligne plutôt que Stockfish
-    (_finale_demo_source == "pgn") — sinon repli sur Stockfish comme avant,
-    avec un message explicite sur la raison du repli
-    (_finale_demo_source_message, transmis au client pour affichage, texte
-    fixe du programme, jamais via le coach).
-
-    Issue #166 : plusieurs lignes PGN peuvent correspondre à cette position
-    — finale_demos.lister_lignes_demo renvoie toutes les lignes (valides ou
-    non), finale_demos.choisir_ligne_demo retient celle demandée par le
-    client (data["ligne_demo"], nom de fichier PARMI CETTE LISTE, jamais un
-    chemin) ou, à défaut (absent, nom inconnu, nom d'une ligne invalide),
-    la première ligne valide (ordre alphabétique, comportement d'avant
-    cette issue). Le message de source (point 4) indique alors le titre de
-    la ligne effectivement jouée.
+    Issue #166 : plusieurs lignes PGN peuvent correspondre à la position de
+    départ — finale_demos.lister_lignes_demo renvoie toutes les lignes
+    (valides ou non), finale_demos.choisir_ligne_demo retient celle
+    demandée par le client (data["ligne_demo"], nom de fichier PARMI CETTE
+    LISTE, jamais un chemin) ou, à défaut (absent, nom inconnu, nom d'une
+    ligne invalide), la première ligne valide (ordre alphabétique,
+    comportement d'avant cette issue). Le message de source (point 4)
+    indique alors le titre de la ligne effectivement jouée.
 
     Issue #164, point 5 : une position posée (finale_start_position) n'a
     pas d'entrée dans data/finales.json, donc pas de `finale_id` à
     résoudre — si aucune entrée ne correspond mais que l'état serveur
     courant (_finale_camp_alain) montre qu'une position posée est
-    actuellement active, on le réutilise directement (camp/nom/description
-    déjà fixés par finale_start_position) plutôt que de refuser la
-    démonstration. Sans position posée NI entrée valide, comportement
-    inchangé (erreur "finale_inconnue")."""
+    actuellement active, on le réutilise directement (camp/nom/description/
+    position de départ déjà fixés par finale_start_position) plutôt que de
+    refuser la démonstration. Sans position posée NI entrée valide,
+    comportement inchangé (erreur "finale_inconnue")."""
     global _finale_camp_alain, _finale_camp_perdant, _finale_nom, _finale_description, _finale_demo_active, _finale_demo_board
     global _finale_demo_source, _finale_demo_pgn_moves, _finale_demo_history, _finale_demo_cursor
     global _finale_demo_pgn_intro_comment, _finale_demo_pgn_comments, _finale_demo_pgn_labels
-    global _finale_repetition_active
+    global _finale_repetition_active, _finale_fen_depart
 
     if not engine_manager:
         emit("finale_error", {"error": "stockfish_indisponible"})
@@ -5443,6 +5457,11 @@ def on_finale_demo_start(data):
         nom = entry["nom"]
         description = entry["description"]
         fen_bibliotheque = entry["fen"]
+        # Issue #184 : l'id de bibliothèque transmis ici est AUTORITAIRE
+        # pour la position de départ — toujours réaffecté (y compris si une
+        # démonstration d'une autre finale était restée mémorisée), jamais
+        # déduit de data["fen"], potentiellement déjà avancée.
+        _finale_fen_depart = fen_bibliotheque
     elif _finale_camp_alain is not None:
         camp_alain_def = _finale_camp_alain
         nom = _finale_nom
@@ -5457,18 +5476,49 @@ def on_finale_demo_start(data):
     _finale_description = description
     _finale_demo_active = True
 
-    board = None
-    fen_client = ((data or {}).get("fen") or "").strip()
-    if fen_client:
+    # Issue #184 : lignes de démonstration cherchées depuis la position de
+    # DÉPART mémorisée (_finale_fen_depart), jamais depuis data["fen"].
+    board_depart = None
+    if _finale_fen_depart:
         try:
-            board = chess.Board(fen_client)
+            board_depart = chess.Board(_finale_fen_depart)
         except ValueError:
-            board = None
-    if board is None:
-        if fen_bibliotheque is None:
-            emit("finale_error", {"error": "finale_inconnue"})
-            return
-        board = chess.Board(fen_bibliotheque)
+            board_depart = None
+
+    lignes = finale_demos.lister_lignes_demo(board_depart) if board_depart is not None else []
+    ligne_choisie = finale_demos.choisir_ligne_demo(lignes, (data or {}).get("ligne_demo"))
+
+    if ligne_choisie is not None:
+        # Une recette valide existe pour la position de départ : la
+        # démonstration en repart TOUJOURS depuis là, quelle que soit la
+        # position déjà atteinte par une partie en cours (abandonnée
+        # proprement — tout l'état serveur ci-dessous est écrasé par cette
+        # position, jamais fusionné avec data["fen"]).
+        board = board_depart.copy()
+        pgn_path = Path(config.FINALE_DEMOS_DIR) / ligne_choisie["fichier"]
+        pgn_moves = finale_demos.charger_ligne_demo(pgn_path, board)
+    else:
+        # Pas de recette pour la position de départ : repli Stockfish
+        # inchangé, depuis la position COURANTE transmise par le client
+        # (data["fen"]) si une partie est déjà en cours, sinon la position
+        # de départ de bibliothèque.
+        board = None
+        fen_client = ((data or {}).get("fen") or "").strip()
+        if fen_client:
+            try:
+                board = chess.Board(fen_client)
+            except ValueError:
+                board = None
+        if board is None:
+            if fen_bibliotheque is not None:
+                board = chess.Board(fen_bibliotheque)
+            elif board_depart is not None:
+                board = board_depart.copy()
+            else:
+                emit("finale_error", {"error": "finale_inconnue"})
+                return
+        pgn_moves = None
+
     # Issue #29 : plateau tenu côté serveur pour toute la durée de la
     # démonstration (voir le commentaire sur _finale_demo_board ci-dessus),
     # pas reconstruit depuis une FEN client à chaque demi-coup.
@@ -5478,13 +5528,6 @@ def on_finale_demo_start(data):
     _finale_demo_history = []
     _finale_demo_cursor = 0
 
-    lignes = finale_demos.lister_lignes_demo(board)
-    ligne_choisie = finale_demos.choisir_ligne_demo(lignes, (data or {}).get("ligne_demo"))
-    if ligne_choisie is not None:
-        pgn_path = Path(config.FINALE_DEMOS_DIR) / ligne_choisie["fichier"]
-        pgn_moves = finale_demos.charger_ligne_demo(pgn_path, board)
-    else:
-        pgn_moves = None
     if pgn_moves is not None:
         _finale_demo_source = "pgn"
         _finale_demo_pgn_moves = pgn_moves
@@ -5680,7 +5723,10 @@ def on_finale_demo_stop(_data):
         "game_over": game_over_info is not None,
         "game_over_info": game_over_info,
         "king_restricted_squares": _finale_restricted_king_squares(board, _finale_camp_perdant),
-        "lignes_demo": _finale_lignes_demo_pour_client(board),
+        # Issue #184 : position de DÉPART mémorisée au lancement (inchangée
+        # par l'arrêt de la démonstration), jamais la position atteinte
+        # (`board`, ci-dessus) — voir _finale_lignes_demo_depart.
+        "lignes_demo": _finale_lignes_demo_depart(),
     })
 
 
@@ -5690,13 +5736,14 @@ def on_finale_abandon(_data):
     serveur, pas de sauvegarde. Issue #171, point 7 : arrête aussi
     proprement une éventuelle répétition guidée en cours."""
     global _finale_camp_alain, _finale_camp_perdant, _finale_nom, _finale_description, _finale_demo_active, _finale_demo_board
-    global _finale_repetition_active
+    global _finale_repetition_active, _finale_fen_depart
     _finale_camp_alain = None
     _finale_camp_perdant = None
     _finale_nom = None
     _finale_description = None
     _finale_demo_active = False
     _finale_demo_board = None
+    _finale_fen_depart = None
     _finale_repetition_active = False
 
 
@@ -5968,14 +6015,15 @@ def on_finale_move(data):
 
 @socketio.on("finale_repetition_start")
 def on_finale_repetition_start(data):
-    """Bouton "Répétition guidée" (issue #171, point 2) : démarre une
-    NOUVELLE partie d'entraînement depuis la position de DÉPART de la
-    finale/position posée actuellement chargée (jamais la position
+    """Bouton "Répétition guidée" (issue #171, point 2 ; issue #184) :
+    démarre une NOUVELLE partie d'entraînement depuis la position de DÉPART
+    de la finale/position posée actuellement chargée (jamais la position
     courante de finaleGame, contrairement à finale_demo_start) — même
     résolution d'entrée que finale_demo_start (bibliothèque par `id`, ou
     repli sur l'état serveur déjà fixé par finale_start_position pour une
-    position posée, en relisant alors la FEN de départ transmise par le
-    client dans data["fen"]) et même sélection de ligne que la
+    position posée, en relisant alors _finale_fen_depart, jamais data["fen"]
+    — qui pourrait porter la position déjà avancée d'un coup d'ouverture
+    automatique, voir _finale_fen_depart) et même sélection de ligne que la
     démonstration (finale_demos.lister_lignes_demo/choisir_ligne_demo,
     data["ligne_demo"]).
 
@@ -5988,7 +6036,7 @@ def on_finale_repetition_start(data):
     global _finale_repetition_active, _finale_repetition_board_depart, _finale_repetition_pgn_moves
     global _finale_repetition_pgn_comments, _finale_repetition_pgn_labels, _finale_repetition_pgn_intro_comment
     global _finale_repetition_cursor, _finale_repetition_erreurs, _finale_repetition_aides
-    global _finale_repetition_sans_filet
+    global _finale_repetition_sans_filet, _finale_fen_depart
 
     finale_id = (data or {}).get("id", "")
     entry = finales.get_finale_by_id(finale_id)
@@ -5997,11 +6045,18 @@ def on_finale_repetition_start(data):
         nom = entry["nom"]
         description = entry["description"]
         fen_depart = entry["fen"]
+        # Issue #184 : autoritaire, comme dans on_finale_demo_start (voir
+        # son commentaire) — resynchronise _finale_fen_depart même si une
+        # autre finale était restée mémorisée.
+        _finale_fen_depart = fen_depart
     elif _finale_camp_alain is not None:
         camp_alain_def = _finale_camp_alain
         nom = _finale_nom
         description = _finale_description
-        fen_depart = ((data or {}).get("fen") or "").strip()
+        # Issue #184 : _finale_fen_depart (mémorisée par finale_start_position,
+        # AVANT tout coup d'ouverture) remplace désormais data["fen"] — ce
+        # dernier reste un repli défensif si jamais elle était absente.
+        fen_depart = _finale_fen_depart or ((data or {}).get("fen") or "").strip()
     else:
         emit("finale_error", {"error": "finale_inconnue"})
         return

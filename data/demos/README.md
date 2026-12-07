@@ -15,6 +15,12 @@ un, la démonstration le rejoue coup par coup au lieu de laisser Stockfish
 jouer les deux camps — utile quand Stockfish ne joue pas la technique de
 façon didactique (cas constaté : roi + fou + cavalier contre roi).
 
+La recherche se fait TOUJOURS depuis la position de DÉPART de la finale
+(issue #184) — jamais depuis la position déjà atteinte si des coups ont
+été joués, y compris pour une finale où l'ordinateur joue le premier coup
+automatiquement : une recette dont la position de départ laisse le trait
+à l'adversaire est retrouvée normalement.
+
 Aucun fichier n'est fourni par cette issue : elle ne construit que le
 mécanisme. C'est Alain qui dépose les PGN, finale par finale — soit en
 copiant un fichier ici à la main (toujours possible), soit depuis l'écran
@@ -41,12 +47,6 @@ finale choisie, taille maximale `config.FINALE_DEMO_AJOUT_MAX_OCTETS`,
   recettes déjà associées à l'ancienne position sont listées avant
   confirmation (pour qu'Alain sache qu'elles cesseront d'être trouvées) —
   jamais supprimées.
-- **Avertissement « Noirs en premier »** : si la recette commence par un
-  coup de l'adversaire, un avertissement précède l'enregistrement — la
-  démonstration/répétition guidée cherchent encore la recette depuis la
-  position COURANTE (après le premier coup automatique de l'adversaire),
-  donc ne la trouveront pas tant que ce comportement n'est pas corrigé
-  (issue séparée, hors périmètre de #178).
 - **Nommage** : jamais le nom tel que fourni par Alain — fichier nommé
   automatiquement `NN_nom_de_la_finale.pgn` (numéro libre suivant, puis le
   nom de la finale), jamais d'écrasement d'un fichier existant.
