@@ -1874,6 +1874,25 @@
              mode jeu, remplace visuellement la barre de navigation
              (#review-controls masqué pendant ce temps par la même fonction). -->
         <div id="board-lines-command-bar" class="board-lines-command-bar"></div>
+        <!-- "Poser une position" (issue #183, point 3) : la palette de
+             pièces (#finale-pose-palette, construite une seule fois par
+             buildEditorPalette(), editor.js) est physiquement DÉPLACÉE ici
+             (jamais dupliquée — même principe que le menu "Ligne" relocalisé,
+             finales.js) tant que le panneau de pose est ouvert, pour rester
+             visible EN MÊME TEMPS que le plateau sans défiler, à la fois sur
+             grand écran (panneau de formulaire loin dans la colonne de
+             droite, cf. rapport de clôture) et sur téléphone (panneau
+             affiché dans le menu "..." relocalisé, mobile_game.js — jamais
+             dans ce même #board-sticky-wrap) : DANS #board-sticky-wrap, donc
+             toujours à portée du plateau quelle que soit la largeur d'écran.
+             Remise à sa place d'origine (juste avant #finale-pose-palette-
+             home, dans #finale-pose-panel) à la fermeture du panneau ou au
+             lancement réussi — _finalePosePaletteRelocateToBoard()/
+             _finalePosePaletteRestoreHome(), finale_pose.js. Masquée par
+             défaut (aucune pose en cours). -->
+        <div id="finale-pose-palette-board-slot" style="display:none; flex-direction:column; gap:4px; margin-top:6px; padding:6px; border:1px dashed var(--cc-accent); border-radius:6px;">
+          <div style="font-size:0.76rem; color:var(--cc-text-muted);">Cliquez une pièce puis une case du plateau pour la poser (glisser-déposer possible aussi) :</div>
+        </div>
       </div>
 
       <div id="review-controls">
@@ -2501,7 +2520,14 @@
                   <div id="finale-pgn-import-step1" style="display:flex; flex-direction:column; gap:6px;">
                     <input type="file" id="finale-pgn-import-file" accept=".pgn,text/plain" onchange="onFinalePgnImportFileChange(event)">
                     <textarea id="finale-pgn-import-textarea" placeholder="...ou collez un PGN ici" rows="4" style="width:100%; box-sizing:border-box; font-family:monospace; font-size:0.76rem;"></textarea>
-                    <button type="button" id="finale-pgn-import-parse-btn" onclick="finalePgnImportParse()">Analyser le PGN</button>
+                    <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
+                      <button type="button" id="finale-pgn-import-parse-btn" onclick="finalePgnImportParse()">Analyser le PGN</button>
+                      <!-- "Effacer" (issue #183, point 4) : vide la zone de
+                           texte/le fichier choisi/la liste des parties/
+                           l'aperçu sans fermer le panneau — voir
+                           clearFinalePgnImportForm(), finale_pgn_import.js. -->
+                      <button type="button" id="finale-pgn-import-clear-btn" onclick="clearFinalePgnImportForm()">Effacer</button>
+                    </div>
                   </div>
 
                   <div id="finale-pgn-import-step2" style="display:none; flex-direction:column; gap:4px;">
@@ -2563,7 +2589,17 @@
                   <button type="button" id="finale-pose-toggle-btn" onclick="toggleFinalePosePanel()">Poser une position</button>
                 </div>
                 <div id="finale-pose-panel" style="display:none; flex-direction:column; gap:6px; padding:8px; border:1px solid var(--cc-border, #555); border-radius:6px;">
+                  <!-- Issue #183, point 3 : la palette elle-même (#finale-
+                       pose-palette) est déplacée près du plateau pendant que
+                       ce panneau est ouvert (voir #finale-pose-palette-
+                       board-slot, DANS #board-sticky-wrap plus haut) —
+                       #finale-pose-palette-home n'est qu'une ancre vide fixe
+                       qui marque sa place d'origine ICI, pour la remise en
+                       place à la fermeture/au lancement
+                       (_finalePosePaletteRestoreHome(), finale_pose.js).
+                       Jamais affichée elle-même. -->
                   <div id="finale-pose-palette" style="display:flex; flex-wrap:wrap; gap:4px;"></div>
+                  <div id="finale-pose-palette-home" style="display:none;"></div>
                   <div id="finale-pose-trash" style="padding:6px; border:1px dashed var(--cc-accent); border-radius:4px; font-size:0.78rem; color:var(--cc-text-muted); text-align:center;">
                     Glisser une pièce ici pour la retirer de l'échiquier
                   </div>

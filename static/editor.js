@@ -212,7 +212,16 @@ function onEditorBoardClick(e) {
   }
 
   if (editorTool && editorTool.type === "piece") {
-    editorPosition[id] = editorTool.piece;
+    // Issue #183, point 2 : un second clic sur une case déjà occupée par
+    // EXACTEMENT la pièce sélectionnée la retire (bascule), plutôt que de la
+    // reposer silencieusement — permet de corriger une pose sans repasser
+    // par l'outil "Supprimer". Un clic sur une case occupée par une AUTRE
+    // pièce la remplace, comme avant.
+    if (editorPosition[id] === editorTool.piece) {
+      delete editorPosition[id];
+    } else {
+      editorPosition[id] = editorTool.piece;
+    }
     renderEditorBoard();
     _editorNotifyPositionChanged();
     return;

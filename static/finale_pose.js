@@ -90,6 +90,30 @@ function _finalePoseSetStatus(texte) {
   if (el) el.textContent = texte || "";
 }
 
+// ── Palette près du plateau (issue #183, point 3) ───────────────────────
+// Déplace/restaure le NŒUD DOM réel de la palette (#finale-pose-palette,
+// construite une seule fois par buildEditorPalette(), editor.js) — jamais
+// dupliquée, même principe que la relocalisation du menu "Ligne"
+// (finales.js, _finalePopulateDemoLigneSelect) ou du mécanisme générique
+// GAME_ALWAYS_RELOCATE (mobile_game.js, non réutilisé ici : il déplacerait
+// la palette en permanence dès le mode finale actif sur mobile, pas
+// seulement tant que ce panneau de pose est ouvert).
+function _finalePosePaletteRelocateToBoard() {
+  const palette = document.getElementById("finale-pose-palette");
+  const slot = document.getElementById("finale-pose-palette-board-slot");
+  if (!palette || !slot) return;
+  slot.appendChild(palette);
+  slot.style.display = "flex";
+}
+
+function _finalePosePaletteRestoreHome() {
+  const palette = document.getElementById("finale-pose-palette");
+  const home = document.getElementById("finale-pose-palette-home");
+  const slot = document.getElementById("finale-pose-palette-board-slot");
+  if (palette && home && home.parentNode) home.parentNode.insertBefore(palette, home);
+  if (slot) slot.style.display = "none";
+}
+
 // ── Ouverture/fermeture du panneau ──────────────────────────────────────
 
 function toggleFinalePosePanel() {
@@ -154,6 +178,17 @@ function openFinalePosePanel(prefillFen, prefillCampAlain) {
   renderEditorPaletteSelection();
   renderEditorBoard();
   finalePoseCheck();
+  _finalePosePaletteRelocateToBoard();
+  // Issue #183, point 3 (téléphone) : ce panneau ne vit, sur téléphone, que
+  // DANS le menu "..." (#game-menu-dropdown, mobile_game.js) — un popup
+  // opaque qui recouvre entièrement le plateau tant qu'il reste ouvert
+  // (repéré avec Playwright, cf. rapport de clôture). Le refermer dès
+  // l'ouverture de ce panneau laisse voir le plateau + la palette
+  // relocalisée juste au-dessus ; le panneau lui-même (trait/camp/nom/
+  // description/Vider/Lancer) garde son état (display:flex) et réapparaît
+  // tel quel en rouvrant le menu "...". Sans effet sur grand écran
+  // (gameMenuClose() n'y gère qu'une classe CSS inutilisée à cette largeur).
+  if (typeof gameMenuClose === "function") gameMenuClose();
 
   _finalePoseWarningMessage = null;
   _finalePoseSetStatus(prefillFen ? "Modifiez la position puis relancez." : "Placez les pièces sur l'échiquier.");
@@ -167,6 +202,7 @@ function openFinalePosePanel(prefillFen, prefillCampAlain) {
 function closeFinalePosePanel() {
   const panel = document.getElementById("finale-pose-panel");
   if (panel) panel.style.display = "none";
+  _finalePosePaletteRestoreHome();
   editorPoseActive = false;
   if (typeof finaleActive !== "undefined" && finaleActive && typeof finaleGame !== "undefined" && finaleGame) {
     const boardEl = document.getElementById("board");
@@ -309,6 +345,7 @@ function modifierPositionPosee() {
 function _finalePoseOnLaunched(isPose) {
   const panel = document.getElementById("finale-pose-panel");
   if (panel) panel.style.display = "none";
+  _finalePosePaletteRestoreHome();
   editorPoseActive = false;
 
   const editAgainBtn = document.getElementById("finale-pose-edit-again-btn");

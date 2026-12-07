@@ -73,6 +73,62 @@ function closeFinalePgnImportPanel() {
       && typeof finaleGame !== "undefined" && finaleGame) {
     renderBoard(finaleGame.fen());
   }
+  // Issue #183, point 4 : remise à zéro complète du formulaire à la
+  // fermeture — SEULS les deux appelants de cette fonction (ci-dessous et
+  // toggleFinalePgnImportPanel()) déclenchent cette remise à zéro ; un
+  // enregistrement ANNULÉ (confirm() refusé, finale_pgn_import_save_response)
+  // ne ferme jamais le panneau et garde donc le contenu intact pour un
+  // nouvel essai, sans code dédié supplémentaire.
+  _finalePgnImportResetForm();
+}
+
+// Remet à zéro les résultats d'une analyse précédente (étapes 2/3, liste des
+// parties, aperçu de position, nom/description/case "démonstration") — SANS
+// toucher à la zone de texte ni au fichier choisi, qui viennent d'être
+// remplacés par l'appelant (nouveau fichier choisi ou nouveau texte envoyé à
+// l'analyse) et n'ont donc pas besoin d'être vidés une seconde fois.
+function _finalePgnImportClearParseResults() {
+  _finalePgnImportParties = [];
+  _finalePgnImportSelectedIndex = null;
+  _finalePgnImportDetail = null;
+  _finalePgnImportPly = 0;
+  const sel = document.getElementById("finale-pgn-import-games-select");
+  if (sel) sel.innerHTML = '<option value="">— Choisir une partie —</option>';
+  const step2 = document.getElementById("finale-pgn-import-step2");
+  const step3 = document.getElementById("finale-pgn-import-step3");
+  if (step2) step2.style.display = "none";
+  if (step3) step3.style.display = "none";
+  const posEl = document.getElementById("finale-pgn-import-position-status");
+  if (posEl) posEl.textContent = "";
+  const nomEl  = document.getElementById("finale-pgn-import-nom");
+  const descEl = document.getElementById("finale-pgn-import-description");
+  if (nomEl) nomEl.value = "";
+  if (descEl) descEl.value = "";
+  const demoEl = document.getElementById("finale-pgn-import-use-demo");
+  if (demoEl) demoEl.checked = false;
+}
+
+// Remise à zéro complète (point 4 de l'issue #183) : en plus de ce qui
+// précède, vide aussi la zone de texte ET le nom de fichier affiché par le
+// champ <input type="file"> — les deux restes concrètement signalés par
+// Alain ("le texte de l'ancien PGN reste... et le nom du fichier reste
+// affiché").
+function _finalePgnImportResetForm() {
+  _finalePgnImportText = "";
+  _finalePgnImportClearParseResults();
+  const ta = document.getElementById("finale-pgn-import-textarea");
+  if (ta) ta.value = "";
+  const fileEl = document.getElementById("finale-pgn-import-file");
+  if (fileEl) fileEl.value = "";
+}
+
+// Bouton "Effacer" (point 4 de l'issue #183) : remise à zéro manuelle, sans
+// fermer le panneau — contrairement à closeFinalePgnImportPanel() ci-dessus,
+// vide aussi le message de statut (rien à expliquer, l'action vient d'avoir
+// lieu sous les yeux d'Alain).
+function clearFinalePgnImportForm() {
+  _finalePgnImportResetForm();
+  _finalePgnImportSetStatus("");
 }
 
 // ── Étape 1 : fichier ou texte collé (point 1 de l'issue) ───────────────
@@ -93,6 +149,11 @@ function onFinalePgnImportFileChange(event) {
   reader.onload = () => {
     const ta = document.getElementById("finale-pgn-import-textarea");
     if (ta) ta.value = reader.result;
+    // Issue #183, point 4 : un nouveau fichier choisi remplace l'ancien
+    // contenu SANS reste — les résultats d'une analyse précédente (liste
+    // des parties, aperçu) ne concernent plus ce nouveau fichier, pas
+    // encore analysé.
+    _finalePgnImportClearParseResults();
     _finalePgnImportSetStatus("");
   };
   reader.onerror = () => _finalePgnImportSetStatus("Impossible de lire ce fichier.");
@@ -111,9 +172,9 @@ function finalePgnImportParse() {
     return;
   }
   _finalePgnImportText = texte;
-  _finalePgnImportDetail = null;
-  const step3 = document.getElementById("finale-pgn-import-step3");
-  if (step3) step3.style.display = "none";
+  // Issue #183, point 4 : un nouveau texte analysé remplace l'ancien
+  // résultat SANS reste (liste des parties/aperçu d'une analyse précédente).
+  _finalePgnImportClearParseResults();
   socket.emit("finale_pgn_import_parse", { pgn: _finalePgnImportText });
 }
 
