@@ -213,10 +213,11 @@ class TestCablageStatiqueAppPy(unittest.TestCase):
 
     def test_url_calculee_une_fois_et_reutilisee(self):
         self.assertIn("url_locale = port_selection.url_demarrage(port)", self.bloc_main)
-        # Même variable utilisée pour le message console ET l'ouverture du
-        # navigateur — jamais recalculée séparément.
+        # Même variable utilisée pour le message console ET l'ouverture
+        # différée du navigateur (issue #182) — jamais recalculée séparément.
         self.assertIn("message_demarrage = f\"ChessCoach écoute sur {url_locale}", self.bloc_main)
-        self.assertIn("webbrowser.open(url_locale)", self.bloc_main)
+        self.assertIn("ouverture_navigateur.lancer_ouverture_differee(", self.bloc_main)
+        self.assertIn("url_locale", self.bloc_main)
 
     def test_ouverture_navigateur_protegee_contre_le_rechargeur(self):
         self.assertIn("WERKZEUG_RUN_MAIN", self.bloc_main)

@@ -16,7 +16,6 @@ import os
 import threading
 import time
 import uuid
-import webbrowser
 from datetime import datetime
 from pathlib import Path
 
@@ -38,6 +37,7 @@ import game_facts
 import lichess_puzzles
 import llm_coach
 import opening_book
+import ouverture_navigateur
 import port_selection
 import syzygy_tables
 import version_info
@@ -6435,16 +6435,24 @@ if __name__ == "__main__":
     # process enfant qui sert réellement les requêtes (WERKZEUG_RUN_MAIN=
     # "true") — n'ouvrir que dans ce second cas évite un double navigateur.
     # Sans rechargeur (cas par défaut), un seul process existe : toujours
-    # ouvrir. Échec d'ouverture (ex. environnement sans navigateur/DISPLAY,
-    # vérification manuelle en environnement agent) : avertissement, jamais
-    # une interruption du démarrage du serveur lui-même.
+    # ouvrir.
+    #
+    # Ouverture DIFFÉRÉE (issue #182) : le serveur n'accepte pas encore de
+    # connexions à ce point (son démarrage, dont l'initialisation de
+    # Stockfish, n'est pas terminé) — ouvrir immédiatement donnait « La
+    # connexion a échoué ». ouverture_navigateur.lancer_ouverture_differee
+    # démarre un fil démon (n'empêche jamais l'arrêt du programme) qui
+    # essaie de se connecter à 127.0.0.1:port toutes les 0,2s jusqu'à
+    # acceptation, puis ouvre le navigateur — délai maximal
+    # config.OUVERTURE_NAVIGATEUR_DELAI_MAX, passé lequel il affiche
+    # seulement l'adresse à ouvrir à la main. Échec d'ouverture (ex.
+    # environnement sans navigateur/DISPLAY, vérification manuelle en
+    # environnement agent) : avertissement, jamais une interruption du
+    # serveur lui-même (qui tourne déjà dans le fil principal, ci-dessous).
     if not config.DEBUG_DEV or os.environ.get("WERKZEUG_RUN_MAIN") == "true":
-        try:
-            webbrowser.open(url_locale)
-        except Exception as erreur_navigateur:
-            logger.warning(
-                f"Impossible d'ouvrir le navigateur automatiquement : {erreur_navigateur}"
-            )
+        ouverture_navigateur.lancer_ouverture_differee(
+            url_locale, "127.0.0.1", port, config.OUVERTURE_NAVIGATEUR_DELAI_MAX,
+        )
 
     socketio.run(app, host=host, port=port, debug=config.DEBUG_DEV,
                  use_reloader=config.DEBUG_DEV, allow_unsafe_werkzeug=True)

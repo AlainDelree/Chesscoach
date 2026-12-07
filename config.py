@@ -260,6 +260,17 @@ CLUB_PORT_DEFAUT = int(os.environ.get("CLUB_PORT", "5001"))
 # force de toute façon 127.0.0.1, indépendamment de ce réglage (inchangé).
 HOST_DEFAUT = os.environ.get("CHESSCOACH_HOST", "0.0.0.0")
 
+# Délai maximal (secondes) pendant lequel app.py attend, par petits essais
+# rapprochés (ouverture_navigateur.py), que le serveur accepte réellement
+# les connexions avant d'ouvrir le navigateur (issue #182) — évite
+# d'ouvrir trop tôt (démarrage, dont l'initialisation de Stockfish, pas
+# encore terminé) et donc un « La connexion a échoué ». Délai dépassé :
+# pas d'ouverture, adresse affichée dans la console pour ouverture
+# manuelle. Surchargeable via CHESSCOACH_OUVERTURE_NAVIGATEUR_DELAI_MAX.
+OUVERTURE_NAVIGATEUR_DELAI_MAX = float(
+    os.environ.get("CHESSCOACH_OUVERTURE_NAVIGATEUR_DELAI_MAX", "30")
+)
+
 # Les deux modèles Claude choisissables depuis l'interface (issue #61) —
 # identifiants canoniques définis ici en un seul endroit, réutilisés par
 # app.py (sélecteur de l'en-tête) et par le fallback en cas de refus de

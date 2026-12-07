@@ -30,6 +30,16 @@ navigateur dessus (plus l'alias `coach` : il ne doit plus ouvrir le
 navigateur lui-même, sous peine de double ouverture ou d'ouverture sur le
 mauvais port si un repli a eu lieu).
 
+Ouverture DIFFÉRÉE jusqu'à ce que le serveur réponde réellement (issue
+#182, module `ouverture_navigateur.py`) : un fil démon essaie de se
+connecter à l'adresse/port réellement utilisés toutes les 0,2s (jamais un
+délai fixe deviné) et n'ouvre le navigateur qu'une fois la connexion
+acceptée — évite le « La connexion a échoué » d'une ouverture trop tôt
+(démarrage du serveur, dont l'initialisation de Stockfish, pas encore
+terminé). Délai maximal `config.OUVERTURE_NAVIGATEUR_DELAI_MAX` (30s par
+défaut) ; passé ce délai, pas d'ouverture, seulement l'adresse affichée
+dans la console pour ouverture manuelle.
+
 # Accès distant via Tailscale (issue #49)
 
 L'appli écoute par défaut sur toutes les interfaces (`config.HOST_DEFAUT`,
