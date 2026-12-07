@@ -12,9 +12,11 @@ import concurrent.futures
 import ipaddress
 import json
 import logging
+import os
 import threading
 import time
 import uuid
+import webbrowser
 from datetime import datetime
 from pathlib import Path
 
@@ -36,6 +38,7 @@ import game_facts
 import lichess_puzzles
 import llm_coach
 import opening_book
+import port_selection
 import syzygy_tables
 import version_info
 from engine_stockfish import (
@@ -2411,7 +2414,7 @@ def _on_exercise_new_position_precise(fen: str) -> None:
 # enregistrées comme routes de l'application principale (aucun décorateur
 # @app.route) — elles ne restent QUE des fonctions ordinaires, enregistrées
 # exclusivement par app_club.py (add_url_rule) derrière son jeton
-# obligatoire. L'application principale (port 5000) répond donc le 404
+# obligatoire. L'application principale (son port principal) répond donc le 404
 # standard de Flask sur /club et les trois points d'accès ci-dessous ;
 # seule l'entrée club les sert, comme avant.
 # ---------------------------------------------------------------------------
@@ -2430,7 +2433,7 @@ def club_page():
 
 
 # Clé API Anthropic utilisée par api_club_avis (issue #144) : None par
-# défaut (port 5000, app.py lancé seul) => config.LLM_API_KEY, la clé
+# défaut (app.py lancé seul, son port principal) => config.LLM_API_KEY, la clé
 # principale, exactement comme avant. app_club.py (second point d'entrée,
 # dédié au club) réassigne cette variable à CLUB_ANTHROPIC_API_KEY (.env)
 # avant de servir la moindre requête — jamais l'inverse, jamais de repli
@@ -6352,11 +6355,12 @@ def on_coach_rating(data):
 if __name__ == "__main__":
     # allow_unsafe_werkzeug : serveur de développement uniquement (pas de
     # déploiement en production prévu pour ce squelette).
-    # host="0.0.0.0" (issue #49) : écoute sur toutes les interfaces, y
-    # compris tailscale0, pour être joignable depuis le GSM via le réseau
-    # Tailscale — _FiltreAccesDistant ci-dessus reste la vraie barrière de
-    # sécurité (localhost + 100.64.0.0/10 uniquement), ce n'est pas une
-    # écoute ouverte sans filtre.
+    # host="0.0.0.0" par défaut (issue #49, config.HOST_DEFAUT) : écoute sur
+    # toutes les interfaces, y compris tailscale0, pour être joignable depuis
+    # le GSM via le réseau Tailscale — _FiltreAccesDistant ci-dessus reste la
+    # vraie barrière de sécurité (localhost + 100.64.0.0/10 uniquement), ce
+    # n'est pas une écoute ouverte sans filtre. CHESSCOACH_HOST=127.0.0.1
+    # restreint l'écoute à la machine locale (issue #180).
     #
     # debug=False par défaut (issue #51) : le débogueur Werkzeug (console web
     # interactive, protégée par un simple code PIN) peut être servi avant
@@ -6365,6 +6369,57 @@ if __name__ == "__main__":
     # 0.0.0.0. CHESSCOACH_DEBUG_DEV=1 le réactive pour le développement local
     # (debug + rechargement automatique), mais force alors l'écoute sur
     # 127.0.0.1 uniquement — jamais combiné avec 0.0.0.0.
-    host = "127.0.0.1" if config.DEBUG_DEV else "0.0.0.0"
-    socketio.run(app, host=host, port=5000, debug=config.DEBUG_DEV,
+    host = "127.0.0.1" if config.DEBUG_DEV else config.HOST_DEFAUT
+
+    # Port propre à ChessCoach (issue #180) : config.PORT_DEFAUT (5200) si
+    # libre, sinon repli automatique sur le port libre suivant — jamais sur
+    # le port de la page club (config.CLUB_PORT_DEFAUT), jamais en touchant
+    # au programme qui occupe déjà un port (ex. AlChess, autre projet, cf.
+    # config.py pour le détail de ce conflit). Test de disponibilité avec le
+    # même type de liaison (`host`) que celle utilisée plus bas par
+    # socketio.run.
+    try:
+        port = port_selection.choisir_port(
+            host,
+            config.PORT_DEFAUT,
+            config.PORT_MAX_TENTATIVES,
+            ports_exclus=frozenset({config.CLUB_PORT_DEFAUT}),
+        )
+    except RuntimeError as erreur:
+        logger.error(str(erreur))
+        raise SystemExit(1)
+
+    # Adresse réellement utilisée, calculée une seule fois ici (issue #180) :
+    # toujours 127.0.0.1 pour le message et l'ouverture du navigateur (une
+    # écoute 0.0.0.0 n'est pas elle-même une adresse joignable), jamais un
+    # port écrit en dur. Réutilisée telle quelle ci-dessous, jamais recalculée.
+    url_locale = port_selection.url_demarrage(port)
+    mode_ecoute = "accessible depuis le réseau" if host == "0.0.0.0" else "local uniquement"
+    message_demarrage = f"ChessCoach écoute sur {url_locale} ({mode_ecoute})"
+    if port != config.PORT_DEFAUT:
+        message_demarrage += (
+            f" — port {config.PORT_DEFAUT} occupé par un autre programme, "
+            f"repli automatique sur {port}"
+        )
+    logger.info(message_demarrage)
+
+    # Ouverture du navigateur une seule fois (issue #180) : avec le
+    # rechargeur Werkzeug actif (CHESSCOACH_DEBUG_DEV=1), le script s'exécute
+    # une première fois dans le process parent (qui ne fait que superviser le
+    # rechargement, WERKZEUG_RUN_MAIN absente) puis une seconde fois dans le
+    # process enfant qui sert réellement les requêtes (WERKZEUG_RUN_MAIN=
+    # "true") — n'ouvrir que dans ce second cas évite un double navigateur.
+    # Sans rechargeur (cas par défaut), un seul process existe : toujours
+    # ouvrir. Échec d'ouverture (ex. environnement sans navigateur/DISPLAY,
+    # vérification manuelle en environnement agent) : avertissement, jamais
+    # une interruption du démarrage du serveur lui-même.
+    if not config.DEBUG_DEV or os.environ.get("WERKZEUG_RUN_MAIN") == "true":
+        try:
+            webbrowser.open(url_locale)
+        except Exception as erreur_navigateur:
+            logger.warning(
+                f"Impossible d'ouvrir le navigateur automatiquement : {erreur_navigateur}"
+            )
+
+    socketio.run(app, host=host, port=port, debug=config.DEBUG_DEV,
                  use_reloader=config.DEBUG_DEV, allow_unsafe_werkzeug=True)

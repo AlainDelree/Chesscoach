@@ -22,9 +22,10 @@ Exercice) épaulé par Stockfish, mémoire JSON du coach entre sessions.
 Dépôt séparé d'AlChess (AlainDelree/Chesscoach, périmètre
 ~/ChessCoach), mono-utilisateur, sans i18n ni support Chessnut.
 
-Deux entrées Flask : `app.py` (port 5000, serveur principal — routes,
-SocketIO, jeu) et `app_club.py` (port 5001, routes `/club` exclusivement,
-jeton + clé API dédiés — fiche `page_club`). Modules racine :
+Deux entrées Flask : `app.py` (port 5200, repli si pris — serveur
+principal, routes/SocketIO/jeu) et `app_club.py` (port 5001, routes `/club`
+exclusivement, jeton + clé API dédiés — fiche `page_club`). Modules
+racine :
 `engine_stockfish.py` (UCI), `llm_coach.py` (Claude/Mistral), `game_facts.py`
 (faits de position), `lichess_puzzles.py`, `library_manager.py`,
 `socketio_pgn_handlers.py`, `config.py`, `static/*.js`/`templates/index.html`.

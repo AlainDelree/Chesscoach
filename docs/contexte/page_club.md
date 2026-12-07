@@ -11,11 +11,12 @@ cette issue ne fournit que le serveur.
 compris pour un essai personnel d'Alain, jeton compris. Les fonctions
 Python ci-dessous (`app.club_page`/`api_club_avis`/`api_club_eval`/
 `api_club_jugement`) existent toujours dans `app.py`, mais plus aucun
-décorateur `@app.route` ne les enregistre sur cette application : le port
-5000 y répond le 404 standard de Flask, comme n'importe quelle route
+décorateur `@app.route` ne les enregistre sur cette application : son port
+principal (`config.PORT_DEFAUT`, 5200 par défaut depuis l'issue #180) y
+répond le 404 standard de Flask, comme n'importe quelle route
 inexistante. Avant l'issue #149, les mêmes fonctions étaient enregistrées
 sur les DEUX applications (deux `@app.route` distincts), ce qui laissait
-`app.py`/port 5000 répondre sans jeton, avec la clé Anthropic principale,
+`app.py` (son port principal) répondre sans jeton, avec la clé Anthropic principale,
 et avec un second compteur de concurrence (`_club_appels_en_cours`)
 indépendant de celui du processus `app_club.py` — ce découplage est
 corrigé par le retrait.
@@ -76,7 +77,7 @@ réponse.
   Un seul compteur depuis l'issue #149 : ces routes ne tournant plus que
   dans le processus `app_club.py`, il n'existe plus qu'une seule instance
   de `_club_appels_en_cours` pour toute la page club (avant l'issue #149,
-  `app.py`/port 5000 servait aussi ces routes avec sa PROPRE instance du
+  `app.py` (son port principal) servait aussi ces routes avec sa PROPRE instance du
   même compteur, dans son propre processus — deux compteurs de 2
   indépendants, donc jusqu'à 4 appels simultanés réellement possibles tous
   processus confondus).
@@ -144,17 +145,21 @@ le reste de `DATA_DIR`) et résumé lisible dans le terminal. Tests :
 
 Pour montrer la page club à un membre du club via un lien public Tailscale
 Funnel (sans exposer tout le reste du coach à Internet), `app_club.py` est
-un point d'entrée HTTP à part, sur une instance Flask dédiée — pas le même
-`app.py`/port 5000 qu'Alain utilise. Cette instance ne connaît QUE les
+un point d'entrée HTTP à part, sur une instance Flask dédiée — pas la même
+instance que `app.py` (son port principal, `config.PORT_DEFAUT`, 5200 par
+défaut depuis l'issue #180). Le port de la page club (`config.
+CLUB_PORT_DEFAUT`, 5001 par défaut) est toujours exclu du repli automatique
+de port de `app.py` — cf. `syzygy_tailscale.md`. Cette instance ne connaît
+QUE les
 quatre routes ci-dessus (`add_url_rule`, vues réutilisées depuis `app.py`
 sans duplication, `static_folder=None`) : toute autre URL y reçoit le 404
 standard de Flask « par construction », jamais par détection de l'origine
-de la requête. `app.py` et le port 5000 restent strictement inchangés pour
+de la requête. `app.py` et son port principal restent strictement inchangés pour
 tout le reste — l'alias `coach` d'Alain continue de fonctionner comme avant.
 
 Depuis l'issue #149, `app_club.py` n'est plus seulement un second point
 d'entrée réservé à l'accès externe : c'est le SEUL endroit où ces quatre
-routes existent. `app.py`/port 5000 ne les enregistre plus du tout (aucun
+routes existent. `app.py` (son port principal) ne les enregistre plus du tout (aucun
 `@app.route` pour elles) — même un essai personnel d'Alain, depuis son
 téléphone sur le réseau Tailscale, passe désormais par cette entrée et son
 jeton, comme un visiteur du club.
@@ -179,7 +184,7 @@ en clair par le code) :
 - `CLUB_ANTHROPIC_API_KEY` : clé Anthropic DÉDIÉE aux avis du coach depuis
   cette entrée. Absente ou vide → même refus de démarrage, JAMAIS de repli
   sur `config.LLM_API_KEY` (la clé principale d'Alain, utilisée par
-  `app.py`/port 5000). Techniquement : `app._club_llm_api_key` (`None` par
+  `app.py`/son port principal). Techniquement : `app._club_llm_api_key` (`None` par
   défaut, donc `app._club_get_llm_api_key()` renvoie `config.LLM_API_KEY`
   comme avant) est réassignée à `CLUB_ANTHROPIC_API_KEY` par
   `creer_app_club` avant de servir la moindre requête ; `api_club_avis`
@@ -196,8 +201,8 @@ du process — pour qu'Alain voie dans les journaux si le lien est sondé.
 
 Mode debug toujours désactivé sur cette entrée (`club.config["DEBUG"]`/
 `["TESTING"]` forcés à `False`, `app_club.run(..., debug=False)`) —
-indépendant de `CHESSCOACH_DEBUG_DEV`, qui ne concerne que `app.py`/le port
-5000 et n'est jamais lu par `app_club.py`.
+indépendant de `CHESSCOACH_DEBUG_DEV`, qui ne concerne que `app.py`/son port
+principal et n'est jamais lu par `app_club.py`.
 
 Liaison réseau (issue #146) : `127.0.0.1` par défaut
 (`app_club._club_host_par_defaut`) — Tailscale Funnel atteint ce serveur
@@ -208,7 +213,7 @@ laisse seulement le port 5001 joignable depuis le réseau local, avec
 `CLUB_JETON` comme seule barrière. `CLUB_OUVRIR_RESEAU=1` réécoute sur
 `0.0.0.0` en connaissance de cause (ex. test depuis un autre appareil du
 réseau local) — absente ou toute autre valeur : liaison locale uniquement.
-Contrairement à `app.py`/port 5000 (qui doit rester joignable depuis le
+Contrairement à `app.py`/son port principal (qui doit rester joignable depuis le
 téléphone via Tailscale, derrière `_FiltreAccesDistant` : exception
 `SEC-013` déclarée dans `.audit.json`), cette entrée n'a pas de filtre
 d'adresses — la liaison locale par défaut en tient lieu.
@@ -250,6 +255,6 @@ refusée, non-régression des requêtes valides). `test_issue142_page_club.py`
 « Position précise », limite quotidienne, concurrence, Mistral jamais
 appelé — atteintes via `app_club.creer_app_club(...).test_client()` avec un
 jeton de test, depuis l'issue #149). `test_issue149_club_routes_app_principale.py`
-(404 standard sur les 4 adresses côté `app.py`/port 5000, accès normal
+(404 standard sur les 4 adresses côté `app.py`/son port principal, accès normal
 inchangé côté entrée club, non-régression d'une autre route HTTP et d'un
 événement Socket.IO de l'application principale).

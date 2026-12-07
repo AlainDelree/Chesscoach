@@ -6,8 +6,9 @@ sert QUE /club et ses 3 points d'accès (/api/club/avis, /api/club/eval,
 /api/club/jugement) — réutilise les fonctions de route de app.py SANS
 duplication, mais sur sa PROPRE instance Flask, qui ne connaît aucune
 autre route : toute autre URL y reçoit un 404 PAR CONSTRUCTION, jamais par
-détection de l'origine de la requête. app.py / le port 5000 restent
-strictement inchangés (alias `coach` d'Alain : toujours `python3 app.py`).
+détection de l'origine de la requête. app.py et son port principal (issue
+#180 : config.PORT_DEFAUT, 5200 par défaut) restent strictement inchangés
+(alias `coach` d'Alain : toujours `python3 app.py`).
 
 Conçu pour être exposé publiquement via Tailscale Funnel (lien ouvert par
 un membre du club, sans application à installer), derrière un jeton
@@ -59,6 +60,7 @@ import threading
 from flask import Flask, abort, request
 
 import app as app_principale
+import config
 
 logger = logging.getLogger("chesscoach.app_club")
 
@@ -112,8 +114,8 @@ def creer_app_club(club_jeton: str | None = None, club_api_key: str | None = Non
         )
 
     # Réassigné sur le module app.py (issue #144) : api_club_avis() le relit
-    # à chaque appel via _club_get_llm_api_key() — le port 5000 (app.py lancé
-    # seul, _club_llm_api_key resté à None) n'est jamais affecté.
+    # à chaque appel via _club_get_llm_api_key() — app.py lancé seul (son
+    # port principal, _club_llm_api_key resté à None) n'est jamais affecté.
     app_principale._club_llm_api_key = cle_api
 
     # static_folder=None (issue #144, point 1) : Flask enregistre sinon
@@ -126,8 +128,8 @@ def creer_app_club(club_jeton: str | None = None, club_api_key: str | None = Non
     # Explicite plutôt qu'implicite (issue #144, point 4) : pas de
     # rechargeur automatique ni de page d'erreur détaillée visible de
     # l'extérieur, quelle que soit une variable d'environnement ambiante
-    # (CHESSCOACH_DEBUG_DEV ne concerne que app.py/le port 5000, jamais lue
-    # ici).
+    # (CHESSCOACH_DEBUG_DEV ne concerne que app.py/son port principal, jamais
+    # lue ici).
     club.config.update(DEBUG=False, TESTING=False)
 
     # Par construction : AUCUNE autre route que ces quatre n'existe sur
@@ -174,7 +176,7 @@ if __name__ == "__main__":
         logger.error(str(erreur))
         raise SystemExit(1)
 
-    port = int(os.environ.get("CLUB_PORT", "5001"))
+    port = int(os.environ.get("CLUB_PORT", str(config.CLUB_PORT_DEFAUT)))
     # host local par défaut (issue #146) : Funnel atteint ce serveur via
     # l'adresse locale de la machine, jamais besoin de 0.0.0.0 pour cela —
     # CLUB_OUVRIR_RESEAU=1 élargit l'écoute en connaissance de cause. Le

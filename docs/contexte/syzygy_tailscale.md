@@ -16,17 +16,34 @@ moteur Elo limité du mode partie libre) est dans le changelog de l'issue #32
 documenté dans cette fiche (plus dans le noyau CONTEXTE.md depuis l'issue
 #151, qui se contente d'y renvoyer).
 
+# Port d'écoute et repli automatique (issue #180)
+
+Port par défaut 5200 (`config.PORT_DEFAUT`, remplace l'ancien 5000 depuis
+l'issue #180 — AlChess, autre projet au dossier séparé `~/NicLink`, vise
+aussi 5000 par défaut), surchargeable via `CHESSCOACH_PORT`. Si ce port est
+occupé au démarrage (ex. AlChess déjà lancé), `app.py` essaie
+automatiquement le port libre suivant (`port_selection.choisir_port`),
+jusqu'à `config.PORT_MAX_TENTATIVES` essais, en ignorant toujours le port de
+la page club (`config.CLUB_PORT_DEFAUT`, cf. `page_club.md`). `app.py`
+affiche l'adresse réellement utilisée au démarrage et ouvre lui-même le
+navigateur dessus (plus l'alias `coach` : il ne doit plus ouvrir le
+navigateur lui-même, sous peine de double ouverture ou d'ouverture sur le
+mauvais port si un repli a eu lieu).
+
 # Accès distant via Tailscale (issue #49)
 
-L'appli écoute sur toutes les interfaces (`0.0.0.0:5000`) mais un middleware
-WSGI (`_FiltreAccesDistant` dans app.py) n'accepte que la boucle locale
-(127.0.0.1/::1) et le réseau Tailscale (100.64.0.0/10) ; toute autre origine
-(LAN, wifi public) reçoit un 403 explicite. Le port 5000 et le mécanisme de
-filtrage sont inchangés côté ThinkPad : l'alias `coach` continue d'ouvrir le
-navigateur en local comme avant.
+L'appli écoute par défaut sur toutes les interfaces (`config.HOST_DEFAUT`,
+`"0.0.0.0"`) mais un middleware WSGI (`_FiltreAccesDistant` dans app.py)
+n'accepte que la boucle locale (127.0.0.1/::1) et le réseau Tailscale
+(100.64.0.0/10) ; toute autre origine (LAN, wifi public) reçoit un 403
+explicite. `CHESSCOACH_HOST=127.0.0.1` restreint cette écoute à la machine
+locale uniquement (issue #180) — sans utilité connue pour une fonctionnalité
+du projet à ce jour, la page club étant un serveur séparé (cf.
+`page_club.md`) ; le mécanisme de filtrage lui-même est inchangé.
 
 Pour ouvrir l'appli depuis le GSM (Tailscale actif des deux côtés) :
-`http://<adresse-tailscale-du-thinkpad>:5000` (visible dans l'admin
+`http://<adresse-tailscale-du-thinkpad>:<port>` (port affiché par le message
+de démarrage de `app.py`, 5200 sauf repli ; adresse visible dans l'admin
 Tailscale d'Alain ou via `tailscale ip` sur la machine — non documentée en
 dur ici, dépôt public). Le chat temps réel (Socket.IO) fonctionne aussi par
 cette adresse : la

@@ -232,6 +232,34 @@ CHESSCOACH_MISTRAL_TEMPERATURE = os.environ.get("CHESSCOACH_MISTRAL_TEMPERATURE"
 # Peut être désactivé en mettant CHESSCOACH_FACT_CHECKER_ACTIVATED=0 dans .env.
 CHESSCOACH_FACT_CHECKER_ACTIVATED = os.environ.get("CHESSCOACH_FACT_CHECKER_ACTIVATED", "1")
 
+# Port d'écoute du serveur principal app.py (issue #180) : 5200 par défaut,
+# distinct de l'ancien 5000 pour ne plus jamais entrer en conflit avec
+# AlChess (autre projet, dépôt séparé ~/NicLink, vise aussi 5000 par défaut
+# mais se replie sur le port libre suivant) — surchargeable via
+# CHESSCOACH_PORT. Si ce port est occupé au démarrage, app.py essaie le
+# port libre suivant (cf. PORT_MAX_TENTATIVES et port_selection.py), en
+# ignorant toujours CLUB_PORT_DEFAUT ci-dessous.
+PORT_DEFAUT = int(os.environ.get("CHESSCOACH_PORT", "5200"))
+
+# Nombre maximal de ports consécutifs essayés par le repli automatique
+# ci-dessus (PORT_DEFAUT, PORT_DEFAUT+1, ...) avant d'abandonner avec une
+# erreur claire (issue #180). Surchargeable via CHESSCOACH_PORT_MAX_TENTATIVES.
+PORT_MAX_TENTATIVES = int(os.environ.get("CHESSCOACH_PORT_MAX_TENTATIVES", "20"))
+
+# Port par défaut de la page club (app_club.py), centralisé ici (issue #180)
+# pour que le repli automatique de app.py puisse l'EXCLURE sans jamais
+# l'écrire en dur ; app_club.py lit toujours CLUB_PORT en premier (inchangé),
+# cette constante ne sert que de valeur de repli commune aux deux fichiers.
+CLUB_PORT_DEFAUT = int(os.environ.get("CLUB_PORT", "5001"))
+
+# Adresse d'écoute du serveur principal (issue #180) : "0.0.0.0" par défaut
+# (inchangé depuis l'issue #49 — Alain y accède aussi depuis son GSM via
+# Tailscale, cf. docs/contexte/syzygy_tailscale.md). CHESSCOACH_HOST=127.0.0.1
+# restreint l'écoute à la machine locale uniquement ; toute autre valeur
+# (absente, vide...) garde le comportement actuel. CHESSCOACH_DEBUG_DEV=1
+# force de toute façon 127.0.0.1, indépendamment de ce réglage (inchangé).
+HOST_DEFAUT = os.environ.get("CHESSCOACH_HOST", "0.0.0.0")
+
 # Les deux modèles Claude choisissables depuis l'interface (issue #61) —
 # identifiants canoniques définis ici en un seul endroit, réutilisés par
 # app.py (sélecteur de l'en-tête) et par le fallback en cas de refus de
