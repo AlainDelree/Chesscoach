@@ -848,6 +848,19 @@ Après un enregistrement réussi : la liste concernée (`finaleList`,
 `populateFinaleSelect()`) est rafraîchie côté client et un message confirme
 nom + liste.
 
+**Remise à zéro du formulaire** (issue #183, point 4) : un enregistrement
+réussi ferme le panneau (`closeFinalePgnImportPanel()`, inchangé) qui vide
+désormais aussi la zone de texte/le nom de fichier affiché/la liste des
+parties/l'aperçu (`_finalePgnImportResetForm()`) — plus de reste de
+l'ancien PGN au prochain import. Une confirmation REFUSÉE (`confirm()` sur
+position nulle/perdante, doublon, démonstration déjà associée) ne ferme
+jamais le panneau : le contenu reste intact pour un nouvel essai, sans code
+dédié. Choisir un nouveau fichier ou analyser un nouveau texte efface déjà
+les résultats d'une analyse précédente (`_finalePgnImportClearParseResults()`,
+sans toucher au texte/fichier qui viennent d'être remplacés). Bouton
+"Effacer" (`#finale-pgn-import-clear-btn`) : même remise à zéro complète,
+sans fermer le panneau.
+
 ## Ajouter une recette PGN (issue #178)
 
 Distinct de l'import PGN ci-dessus (qui crée une NOUVELLE finale) : le
@@ -962,6 +975,47 @@ Les radios trait/camp d'Alain du panneau de pose ont leur propre `name`
 (`finale-pose-trait`/`finale-pose-camp-alain`, distinct de celui de
 l'éditeur autonome — deux groupes de radios de même `name` s'exclu(ai)ent
 mutuellement dans le navigateur même sur deux panneaux différents).
+
+**Placement par clic et palette près du plateau (issue #183)** : retour
+d'Alain après usage sur grand écran — la palette se trouvait tout en bas du
+panneau de droite, loin sous le plateau, et le glisser-déposer ne posait
+pas les pièces. Cause identifiée en navigateur réel (Playwright) : le
+câblage HTML5 (`ondragstart`/`ondragover`/`ondrop`/`DataTransfer`,
+`onEditorSquareDrop`) est correct en lui-même (vérifié en dispatchant de
+vrais `DragEvent` : la pose fonctionne), mais le plateau et la palette
+n'étaient JAMAIS visibles en même temps — faire défiler pour voir l'un
+sortait l'autre de l'écran (mesuré à plus de 500px d'écart à 1920×1080),
+rendant un glisser-déposer réel pratiquement impossible, et sur téléphone
+le glisser-déposer HTML5 natif ne fonctionne de toute façon pas au doigt.
+Le glisser-déposer reste disponible (inchangé, `onEditorSquareDrop`/
+`onEditorTrashDrop`) mais n'est plus la seule méthode :
+- `onEditorBoardClick` (editor.js, PARTAGÉE avec l'onglet "Éditeur de
+  position", jamais une seconde implémentation) retire désormais la pièce
+  déjà posée au lieu de la reposer silencieusement quand un second clic
+  cible une case déjà occupée par EXACTEMENT la pièce de l'outil
+  sélectionné (`editorPosition[id] === editorTool.piece`) — un clic sur une
+  case occupée par une AUTRE pièce continue de la remplacer. La sélection
+  d'un outil (clic sur une pièce de la palette ou sur "Supprimer",
+  `onEditorPaletteClick`/`onEditorDeleteToolClick`, INCHANGÉS) reste active
+  pour poser/retirer plusieurs pièces de suite ; un second clic sur l'outil
+  déjà sélectionné le désélectionne.
+- La palette (`#finale-pose-palette`, construite UNE SEULE FOIS par
+  `buildEditorPalette()` au chargement) est physiquement DÉPLACÉE — jamais
+  dupliquée, même principe que la relocalisation du menu "Ligne"
+  (`finales.js`) — dans `#board-sticky-wrap` (`#finale-pose-palette-board-
+  slot`) tant que le panneau de pose est ouvert
+  (`_finalePosePaletteRelocateToBoard()`/`_finalePosePaletteRestoreHome()`,
+  `static/finale_pose.js`, appelées depuis `openFinalePosePanel()`/
+  `closeFinalePosePanel()`/`_finalePoseOnLaunched()`), pour rester visible
+  EN MÊME TEMPS que le plateau sans défiler, à 1920×1080 comme à 360px —
+  le reste du formulaire (trait/camp d'Alain/nom/description/"Vider"/
+  "Lancer") reste lui dans le panneau, inchangé. Sur téléphone, ce panneau
+  ne vit que dans le menu "..." (`#game-menu-dropdown`, `mobile_game.js`),
+  un popup opaque qui recouvre le plateau tant qu'il reste ouvert :
+  `openFinalePosePanel()` appelle aussi `gameMenuClose()` (si définie) pour
+  le refermer et révéler plateau + palette relocalisée ; le panneau
+  lui-même garde son état (`style.display`) et réapparaît tel quel en
+  rouvrant le menu "...".
 
 **Vérification continue** (`finale_pose_check`, app.py) : légalité (même
 table de messages que l'éditeur, `_editor_status_problems`, extraite de
