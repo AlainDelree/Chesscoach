@@ -5260,7 +5260,21 @@ def on_finale_random_generate(data):
     le mode "Poser une position"), avec data["hasard"]=true — voir ce
     gestionnaire ci-dessus. Refusé pour un mat (categorie "mat") ou une
     entrée inconnue, exactement comme demandé par l'issue (hors périmètre :
-    pas de génération pour les mats)."""
+    pas de génération pour les mats).
+
+    Nom/description (issue #181, point 4) : le nom complet de la finale
+    d'origine et sa description ne décrivent jamais la position tirée (son
+    matériel est le même, mais les cases et donc la technique exacte
+    diffèrent — ex. un pion peut tomber sur n'importe quelle colonne, pas
+    seulement celle de la finale d'origine). Nom court distinct
+    ("Position au hasard — matériel de : ...", jamais le nom complet de la
+    finale) + description fixe qui dit le matériel d'origine, le résultat
+    théorique CONSERVÉ (verdict ci-dessous, calculé par generer_position_hasard
+    ci-dessus — jamais un second calcul) et qui garde la description
+    d'origine consultable à la suite (même chaîne, réutilise le repli "Lire
+    la suite" déjà existant de #finale-statement, voir _finaleRenderStatementDesc,
+    finales.js) plutôt qu'un second champ qu'il faudrait transmettre/afficher
+    séparément — solution la plus simple."""
     finale_id = (data or {}).get("id", "")
     entry = finales.get_finale_by_id(finale_id)
     if not entry or entry.get("categorie") != "finale":
@@ -5280,11 +5294,22 @@ def on_finale_random_generate(data):
         })
         return
 
+    verdict_txt = {
+        "gagnant": "théoriquement gagnante pour vous",
+        "nulle": "théoriquement nulle",
+        "perdant": "théoriquement perdante pour vous",
+    }.get(resultat.get("verdict"), "du même résultat théorique que la finale d'origine")
+
     emit("finale_random_generate_response", {
         "fen": resultat["fen"],
         "camp_alain": entry["camp_alain"],
-        "nom": f"Position au hasard : {entry['nom']}",
-        "description": entry["description"],
+        "nom": f"Position au hasard — matériel de : {entry['nom']}",
+        "description": (
+            f"Les pièces ont été placées au hasard sur l'échiquier, avec le même "
+            f"matériel que « {entry['nom']} » — position {verdict_txt}. La "
+            f"description ci-dessous est celle de la finale d'origine : elle ne "
+            f"décrit PAS cette position précise. {entry['description']}"
+        ),
     })
 
 

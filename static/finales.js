@@ -742,12 +742,20 @@ function _finaleEtapeStorageSet(n) {
 }
 
 // Disponibilité de chacune des 5 étapes pour la finale/position
-// ACTUELLEMENT chargée (point 4 de l'issue) :
-//   1 — toujours disponible dès qu'une finale/mat/position est chargé (même
-//       sans PGN : repli Stockfish de la démonstration, déjà annoncé comme
-//       tel sur la ligne d'état).
+// ACTUELLEMENT chargée (point 4 de l'issue #177, causes distinguées par
+// l'issue #181 point 2) :
+//   1 — disponible dès qu'une finale/mat/position est chargé, SAUF une
+//       position tirée au hasard (même condition que le grisage réel de
+//       "Voir une démonstration", updateFinaleDemoToggleButton — jamais de
+//       repli Stockfish proposé pour une position sans aucun rapport avec
+//       la bibliothèque).
 //   2/3 — exigent au moins une ligne de démonstration VALIDE (même liste
-//       que le menu "Ligne"/le bouton "Répétition guidée" existant).
+//       que le menu "Ligne"/le bouton "Répétition guidée" existant) — deux
+//       causes bien distinctes selon le type de position (voir raison23
+//       ci-dessous, jamais le même message pour les deux : une position
+//       posée/importée/tirée au hasard a toujours une recette qui "part
+//       d'une position précise", ce n'est pas la finale qui "n'a pas de
+//       recette").
 //   4 — toujours disponible dès qu'une finale/mat/position est chargé.
 //   5 — exactement la même condition que le bouton "Position au hasard"
 //       existant (#finale-random-start-btn, updateFinaleRandomButton) :
@@ -757,11 +765,22 @@ function _finaleEtapeDisponibilites() {
   const hasValidLine = finaleDemoLignes.some((l) => l.valide);
   const randomBtn = document.getElementById("finale-random-start-btn");
   const etape5Dispo = finaleActive && !!(randomBtn && !randomBtn.disabled);
-  const raisonRecette = "pas de recette pour cette finale";
+  // Issue #181, point 2 : une position posée, importée OU tirée au hasard
+  // (finaleCurrentIsPose, vrai pour les trois — voir socket.on("finale_started"))
+  // n'a jamais de recette qui "manquerait" à SA finale : la recette/la
+  // démonstration sont écrites pour une position précise, qui n'est pas
+  // celle-ci — message différent d'une finale de bibliothèque sans aucune
+  // ligne PGN associée.
+  const raison23 = finaleCurrentIsPose
+    ? "une recette part d'une position précise : indisponible pour une position posée, importée ou tirée au hasard"
+    : "pas de recette pour cette finale";
   return {
-    1: { dispo: finaleActive, raison: null },
-    2: { dispo: finaleActive && hasValidLine, raison: raisonRecette },
-    3: { dispo: finaleActive && hasValidLine, raison: raisonRecette },
+    1: {
+      dispo: finaleActive && !finaleCurrentIsHasard,
+      raison: "une démonstration part d'une position précise : indisponible pour une position tirée au hasard",
+    },
+    2: { dispo: finaleActive && hasValidLine, raison: raison23 },
+    3: { dispo: finaleActive && hasValidLine, raison: raison23 },
     4: { dispo: finaleActive, raison: null },
     5: { dispo: etape5Dispo, raison: "indisponible pour un mat, une position posée ou importée" },
   };
@@ -772,18 +791,25 @@ function _finaleRenderEtapeLegende() {
   if (el) el.textContent = FINALE_ETAPE_LEGENDES[finaleEtapeChoisie] || "";
 }
 
-// Explication visible (point 4 de l'issue, "pas de recette pour cette
-// finale") pour les étapes actuellement grisées — jamais pour l'étape
-// choisie elle-même (déjà repliée sur une étape disponible avant cet appel,
-// voir updateFinaleEtapeSelector).
+// Explication visible pour les étapes actuellement grisées (issue #181,
+// point 2) : un message par étape concernée, juste SOUS sa radio
+// (#finale-etape-indispo-1/2/3/5, templates/index.html) — jamais un
+// message combiné unique entre le sélecteur et la légende (ancien
+// #finale-etape-indispo-aide, remplacé). Jamais pour l'étape choisie
+// elle-même (déjà repliée sur une étape disponible avant cet appel, voir
+// updateFinaleEtapeSelector).
 function _finaleRenderEtapeIndispoAide(dispo) {
-  const el = document.getElementById("finale-etape-indispo-aide");
-  if (!el) return;
-  const messages = [];
-  if (!dispo[2].dispo) messages.push(`Étapes 2 et 3 : ${dispo[2].raison}.`);
-  if (!dispo[5].dispo) messages.push(`Étape 5 : ${dispo[5].raison}.`);
-  el.textContent = messages.join(" ");
-  el.style.display = messages.length ? "" : "none";
+  [1, 2, 3, 5].forEach((n) => {
+    const el = document.getElementById(`finale-etape-indispo-${n}`);
+    if (!el) return;
+    if (!dispo[n].dispo && dispo[n].raison) {
+      el.textContent = `${dispo[n].raison}.`;
+      el.style.display = "";
+    } else {
+      el.textContent = "";
+      el.style.display = "none";
+    }
+  });
 }
 
 // "en cours" (point 2 de l'issue, bascule "Commencer l'étape"/"Recommencer
@@ -805,6 +831,42 @@ function _finaleUpdateCommencerEtapeButton() {
   if (!btn) return;
   btn.textContent = _finaleEtapeEnCours(finaleEtapeChoisie) ? "Recommencer l'étape" : "Commencer l'étape";
   btn.disabled = !finaleActive || finaleWaiting;
+}
+
+// Étape 5, une fois une position au hasard lancée (issue #181, point 3) :
+// le bouton unique "Commencer l'étape"/"Recommencer l'étape" ci-dessus ne
+// convient plus ("Recommencer l'étape" prêterait à confusion avec "Autre
+// position au hasard") — masqué à l'étape 5, remplacé par deux boutons
+// distincts (#finale-etape5-boutons, templates/index.html) :
+//   - "Position au hasard"/"Autre position au hasard" : label/.disabled
+//     repris TELS QUELS depuis le bouton existant #finale-random-start-btn
+//     (déjà tenu à jour par updateFinaleRandomButton(), finale_hasard.js,
+//     qui appelle cette fonction après s'être mis à jour lui-même) — jamais
+//     une seconde logique de disponibilité pour la même condition.
+//   - "Rejouer cette position" : visible UNIQUEMENT une fois une position
+//     au hasard effectivement active (finaleCurrentIsHasard) ; appelle
+//     restartCurrentFinale() TELLE QUELLE (même comportement que l'ancien
+//     "Recommencer cette finale" pour une position au hasard, voir cette
+//     fonction : relancerPositionPosee() pour toute position posée/hasard).
+function _finaleUpdateEtape5Boutons() {
+  const wrap = document.getElementById("finale-etape5-boutons");
+  const commencerBtn = document.getElementById("finale-etape-commencer-btn");
+  if (!wrap || !commencerBtn) return;
+  const etape5 = finaleEtapeChoisie === 5;
+  wrap.style.display = etape5 ? "flex" : "none";
+  commencerBtn.style.display = etape5 ? "none" : "";
+  if (!etape5) return;
+  const legacyBtn = document.getElementById("finale-random-start-btn");
+  const randomBtn = document.getElementById("finale-etape5-random-btn");
+  if (randomBtn && legacyBtn) {
+    randomBtn.textContent = legacyBtn.textContent;
+    randomBtn.disabled = legacyBtn.disabled;
+  }
+  const replayBtn = document.getElementById("finale-etape5-replay-btn");
+  if (replayBtn) {
+    replayBtn.style.display = finaleCurrentIsHasard ? "" : "none";
+    replayBtn.disabled = !finaleActive || finaleWaiting;
+  }
 }
 
 // "Adversaire varié" cochée par défaut à l'étape 4/5 (point 3 de l'issue) :
@@ -844,19 +906,22 @@ function updateFinaleEtapeSelector() {
     const label = radio.closest("label");
     if (label) label.classList.toggle("finale-etape-radio-disabled", !dispo[n].dispo);
   }
-  // Issue #177, point 3 : "Adversaire varié" n'a de sens qu'aux étapes 4/5
-  // (ordinaire/position au hasard) — masquée sinon, jamais retirée du
-  // groupe "Aides" (voir test_issue170).
-  const etape4ou5 = (finaleEtapeChoisie === 4 || finaleEtapeChoisie === 5);
+  // "Défenses variées de l'adversaire" (issue #177 point 3, renommée par
+  // l'issue #181 point 1) : compte réellement aux étapes 3 (après un écart
+  // de la recette, voir on_finale_repetition_move, app.py)/4/5 — jamais aux
+  // étapes 1/2, où elle est donc masquée (jamais retirée du groupe "Aides",
+  // voir test_issue170).
+  const etape345 = (finaleEtapeChoisie === 3 || finaleEtapeChoisie === 4 || finaleEtapeChoisie === 5);
   const advLabel = document.getElementById("finale-adversaire-varie-label");
   const advSub   = document.getElementById("finale-adversaire-varie-sub");
-  if (advLabel) advLabel.style.display = etape4ou5 ? "" : "none";
-  if (advSub)   advSub.style.display   = etape4ou5 ? "" : "none";
-  if (etape4ou5) _finaleEtapeMaybeDefaultAdversaireVarie();
+  if (advLabel) advLabel.style.display = etape345 ? "" : "none";
+  if (advSub)   advSub.style.display   = etape345 ? "" : "none";
+  if (etape345) _finaleEtapeMaybeDefaultAdversaireVarie();
   _finaleUpdateInverserCampsEtape();
   _finaleRenderEtapeLegende();
   _finaleRenderEtapeIndispoAide(dispo);
   _finaleUpdateCommencerEtapeButton();
+  _finaleUpdateEtape5Boutons();
 }
 
 function onFinaleEtapeChange() {
@@ -1854,8 +1919,10 @@ function updateFinaleRepetitionButton() {
   if (finaleRepetitionActive) {
     aideEl.style.display = "none";
   } else if (finaleCurrentIsHasard) {
-    aideEl.textContent = "Indisponible pour une position au hasard : la recette part d'une position précise.";
-    aideEl.style.display = "";
+    // Issue #181, point 6 : déjà expliqué par #finale-demo-hasard-aide,
+    // juste au-dessus dans le même groupe "Démonstration" — jamais répété
+    // ici (évite d'empiler une troisième phrase qui dit la même chose).
+    aideEl.style.display = "none";
   } else if (finaleCurrentInversee) {
     aideEl.textContent = "Indisponible avec « Camps inversés » : la recette est écrite pour un seul camp.";
     aideEl.style.display = "";
