@@ -1,38 +1,61 @@
-# Mode "Travail de finales" (issue #10, étoffé par les issues #13/#28/#29/#35-37/#52/#156/#157/#162/#168/#177/#181)
+# Mode "Travail de finales" (issue #10, étoffé par les issues #13/#28/#29/#35-37/#52/#156/#157/#162/#168/#177/#181/#186)
 
-## Parcours en 5 étapes (issue #177, finitions #181)
+## Parcours en 5 étapes (issue #177, finitions #181, lancement direct #186)
 
 Remplace, à l'écran, l'ancien ensemble disparate de boutons/case ("Voir une
 démonstration" / "Répétition guidée" / "Adversaire varié" / "Position au
 hasard" — chacun avec sa propre forme alors qu'ils forment une progression
 d'apprentissage, retour d'Alain après usage) par un sélecteur unique
-(`#finale-etapes-radios`, boutons radio `#finale-etape-radio-1..5`) + un
-bouton unique `#finale-etape-commencer-btn` ("Commencer l'étape"/
-"Recommencer l'étape", `commencerFinaleEtape()`, `finales.js`). **Aucune
-fonction existante réécrite** : ce bouton aiguille vers les fonctions déjà
+(`#finale-etapes-radios`, boutons radio `#finale-etape-radio-1..5`).
+Choisir une étape LA LANCE directement (`onFinaleEtapeChange()`,
+`finales.js`, issue #186 — plus de bouton "Commencer l'étape" séparé) :
+**aucune fonction existante réécrite**, aiguille vers les fonctions déjà
 là, réutilisées telles quelles — `startFinaleDemo()` (étape 1),
 `startFinaleRepetition()` (étapes 2/3), `restartCurrentFinale()` (étape 4),
-`startFinaleRandomPosition()` (étape 5). Les anciens boutons qu'il
-remplace restent dans le DOM, câblés exactement comme avant (`#finale-
-demo-toggle-btn`/`#finale-repetition-start-btn`/`#finale-random-start-
-btn`/`#finale-restart-btn`), seulement masqués en permanence (classe CSS
-`.finale-etape-legacy-start-btn`, `board.css`) — aucun gestionnaire serveur
-ni code existant supprimé.
+`startFinaleRandomPosition()` (étape 5). Une étape affichée comme
+sélectionnée est donc TOUJOURS une étape en cours, jamais une simple
+présélection : cliquer sur l'étape déjà en cours ne relance rien
+(`_finaleEtapeEnCours()`) ; si des coups ont déjà été joués
+(`_finaleEtapePartieEnCours()`), changer d'étape demande d'abord une
+confirmation courte (`window.confirm("Abandonner la partie en cours ?")`).
+Seul reste `#finale-etape-commencer-btn` ("Recommencer l'étape"), déplacé
+par JS (`_finaleUpdateCommencerEtapeButton()`) juste à côté du libellé de
+l'étape RÉELLEMENT en cours (`label.appendChild(btn)`, dans le `<label>`
+de sa radio — jamais dupliqué), masqué sinon ; `.finale-etape-radio` porte
+`flex-wrap:wrap` (`board.css`) pour que ce bouton retombe sur sa propre
+ligne plutôt que de déborder horizontalement à 360px. Les anciens boutons
+que le sélecteur remplace restent dans le DOM, câblés exactement comme
+avant (`#finale-demo-toggle-btn`/`#finale-repetition-start-btn`/
+`#finale-random-start-btn`/`#finale-restart-btn`), seulement masqués en
+permanence (classe CSS `.finale-etape-legacy-start-btn`, `board.css`) —
+aucun gestionnaire serveur ni code existant supprimé.
 
-**Étape 5, une fois lancée (issue #181 point 3)** : `#finale-etape-commencer-
-btn` ("Recommencer l'étape") prêterait à confusion avec "Autre position au
-hasard" — masqué à cette étape, remplacé par deux boutons dédiés
-(`#finale-etape5-boutons`, `_finaleUpdateEtape5Boutons()`, `finales.js`) :
-"Position au hasard"/"Autre position au hasard" (`#finale-etape5-random-
-btn`, label/`.disabled` repris TEL QUEL depuis `#finale-random-start-btn`
-— jamais une seconde logique de disponibilité, synchronisé depuis
-`updateFinaleRandomButton()`, `finale_hasard.js`) et "Rejouer cette
-position" (`#finale-etape5-replay-btn`, visible seulement une fois une
-position au hasard active, appelle `restartCurrentFinale()` telle quelle —
-même comportement que l'ancien "Recommencer cette finale" pour une
-position au hasard, via `relancerPositionPosee()`). "Enregistrer dans une
-liste" (`#finale-pose-save-panel`, groupe "Jouer") reste inchangé et
-utilisable dans les deux cas.
+**Étape 5, une fois lancée (issue #181 point 3)** : "Recommencer l'étape"
+ci-dessus prêterait à confusion avec "Autre position au hasard" — masqué à
+cette étape, remplacé par deux boutons dédiés (`#finale-etape5-boutons`,
+`_finaleUpdateEtape5Boutons()`, `finales.js`) : "Position au hasard"/
+"Autre position au hasard" (`#finale-etape5-random-btn`, label/`.disabled`
+repris TEL QUEL depuis `#finale-random-start-btn` — jamais une seconde
+logique de disponibilité, synchronisé depuis `updateFinaleRandomButton()`,
+`finale_hasard.js`) et "Rejouer cette position" (`#finale-etape5-replay-
+btn`, visible seulement une fois une position au hasard active, appelle
+`restartCurrentFinale()` telle quelle — même comportement que l'ancien
+"Recommencer cette finale" pour une position au hasard, via
+`relancerPositionPosee()`). "Enregistrer dans une liste" (`#finale-pose-
+save-panel`, groupe "Jouer") reste inchangé et utilisable dans les deux
+cas.
+
+**Étape par défaut à l'ouverture d'une finale/position (issue #186, point
+5)** : choisir une finale dans la liste (`onFinaleSelectChange`/
+`onMatSelectChange`) ou lancer une position posée (`lancerPositionPosee`,
+`finale_pose.js`) choisit ET lance directement la première étape
+disponible — l'étape 1 si une démonstration (recette PGN) existe pour
+cette finale/position, sinon l'étape 4 (comme avant cette issue). Posé
+AVANT l'émission réseau (`_finaleEtapeAutoSelectPending = true`), consommé
+une seule fois par `socket.on("finale_started")`
+(`_finaleEtapeAutoSelectEtLancer()`, `finales.js`) — jamais pour un simple
+"Recommencer cette finale"/une position au hasard, qui ont chacun leur
+étape déjà décidée et ne posent pas ce drapeau.
 
 **Correspondance avec l'organisation précédente** (groupes "Jouer" /
 "Démonstration" / "Aides", issue #168) :
@@ -82,26 +105,28 @@ sélecteur, UNE SEULE à la fois (celle de l'étape choisie,
 ouvre la liste complète, repliée par défaut.
 
 **Disponibilité** (`_finaleEtapeDisponibilites()`, rappelée à chaque
-nouvelle position connue par `updateFinaleEtapeSelector()`) :
-- Étape 1 : disponible dès qu'une finale/mat/position est chargé, SAUF une
-  position tirée au hasard — même condition que le grisage réel de "Voir
-  une démonstration" (`griseParHasard`, `updateFinaleDemoToggleButton()`) :
-  une démonstration part toujours d'une position précise (PGN ou repli
-  Stockfish calculé pour CETTE position exacte), jamais d'un tirage au
-  hasard.
-- Étapes 2/3 : exigent au moins une ligne de démonstration VALIDE (même
-  condition que l'ancien bouton "Répétition guidée") — grisées avec une
-  explication qui distingue la VRAIE cause (issue #181 point 2, cas
-  constaté : une position au hasard annonçait à tort "pas de recette pour
-  cette finale", alors que les lignes PGN existent et réapparaissent en
-  revenant sur la finale de bibliothèque) :
+nouvelle position connue par `updateFinaleEtapeSelector()`) — **basée
+UNIQUEMENT sur la finale/position CHOISIE (bibliothèque, ou posée/
+importée), JAMAIS sur un tirage au hasard fait auparavant sur cette même
+finale** (issue #186, voir "Un tirage au hasard n'écrase plus la
+disponibilité des étapes 1 à 3" ci-dessous pour le défaut corrigé) :
+- Étape 1 : disponible dès qu'une finale/mat/position est chargé — y
+  compris PENDANT un tirage au hasard : cliquer dessus recharge toujours
+  d'abord la position de départ RÉELLE de la finale (voir ci-dessous),
+  jamais la position hasard elle-même.
+- Étapes 2/3 : exigent au moins une ligne de démonstration VALIDE pour la
+  finale/position RÉELLEMENT choisie (`finaleEtapeBaseDemoLignes`, jamais
+  `finaleDemoLignes` qui, lui, reflète la position COURANTE affichée —
+  toujours vide pendant un tirage au hasard) — grisées avec une
+  explication qui distingue la VRAIE cause (issue #181 point 2) :
   - finale de bibliothèque sans aucune ligne PGN associée : "pas de
     recette pour cette finale" (message inchangé) ;
-  - position posée, importée OU tirée au hasard (`finaleCurrentIsPose`,
-    vrai pour les trois) : "une recette part d'une position précise :
-    indisponible pour une position posée, importée ou tirée au hasard" —
-    jamais le message ci-dessus, qui impliquerait à tort que c'est LA
-    FINALE qui manque de recette.
+  - position posée OU importée (`finaleCurrentIsPose && !finaleCurrentIsHasard`
+    — JAMAIS un tirage au hasard depuis l'issue #186, toujours fait depuis
+    une finale de bibliothèque qui, elle, garde sa recette) : "une recette
+    part d'une position précise : indisponible pour une position posée ou
+    importée" — jamais le message ci-dessus, qui impliquerait à tort que
+    c'est LA FINALE qui manque de recette.
 - Étape 4 : toujours disponible dès qu'une finale/mat/position est chargé.
 - Étape 5 : exactement la condition de l'ancien bouton "Position au
   hasard" (une finale de la liste "Finales", jamais un mat/une position
@@ -121,6 +146,46 @@ nouvelle position connue par `updateFinaleEtapeSelector()`) :
   indisponible) : l'étape choisie est revalidée selon la disponibilité
   réelle à chaque chargement — repli sur l'étape 4 (toujours disponible)
   si l'étape mémorisée ne l'est plus pour la finale choisie.
+
+**Un tirage au hasard n'écrase plus la disponibilité des étapes 1 à 3
+(issue #186)** : constat d'Alain sur "Roi + Cavalier + Fou contre Roi"
+(recette PGN réelle) — après un passage par l'étape 5, les étapes 1 à 3
+restaient grisées ("indisponible pour une position tirée au hasard") de
+façon PERMANENTE, sans aucun moyen d'y revenir hors quitter/rechoisir la
+finale. Défaut entièrement CÔTÉ CLIENT (rien côté serveur : `on_finale_
+start`/`on_finale_start_position` réinitialisent déjà TOUTES les globales
+pertinentes à chaque appel, `_finale_fen_depart` compris depuis l'issue
+#184 — aucune ne mémorise `position_hasard`/`lignes_demo` d'un appel à
+l'autre) présent DÈS les issues #177/#181, jamais introduit ni corrigé par
+l'issue #184 (qui n'a changé que la SOURCE de la recherche de recette,
+position de départ plutôt que courante — jamais la dépendance au hasard de
+la disponibilité des étapes elle-même) :
+- Étapes 2/3 lisaient directement `finaleDemoLignes`, écrasée à CHAQUE
+  `finale_started` (y compris pour un tirage au hasard, qui renvoie
+  toujours `lignes_demo: []`) — un passage par l'étape 5 vidait donc cette
+  liste durablement, jamais remise à jour tant qu'aucune démonstration/
+  répétition n'était relancée.
+- Étape 1 était explicitement grisée par `!finaleCurrentIsHasard` (issue
+  #181), qui restait vrai tant qu'aucune nouvelle finale n'était
+  rechargée — "la démonstration ne se joue plus" rapporté par Alain
+  n'était pas un second défaut : une fois l'étape 1 grisée, il n'y avait
+  plus de bouton "Commencer l'étape" séparé pour la relancer autrement
+  (issue #186, point 7, voir plus haut).
+
+Corrigé par deux changements indépendants, mais nécessaires ensemble :
+- `finaleEtapeBaseDemoLignes` (variable dédiée, `finales.js`) : mise à
+  jour par `socket.on("finale_started"/"finale_demo_started"/
+  "finale_demo_stopped")` UNIQUEMENT quand `!finaleCurrentIsHasard` —
+  jamais écrasée par un tirage au hasard, seule source des étapes 1/2/3
+  dans `_finaleEtapeDisponibilites()` (voir ci-dessus).
+- `onFinaleEtapeChange()` : choisir l'étape 1/2/3 alors qu'un tirage au
+  hasard est actif recharge d'abord la position de départ RÉELLE de la
+  finale de bibliothèque (`loadSelectedFinale(finaleRandomSourceId)`,
+  `finale_hasard.js`) — jamais la position hasard elle-même — puis lance
+  l'étape demandée une fois `finale_started` reçu
+  (`_finaleEtapeApresRechargement`, consommé une seule fois). Abandonne
+  ainsi proprement le tirage au hasard en cours, sans aucune action
+  manuelle (rechoisir la finale, recharger la page).
 
 **Messages "indisponible" du groupe "Démonstration" (issue #181 point 6)** :
 trois textes pouvaient s'empiler pour une position au hasard

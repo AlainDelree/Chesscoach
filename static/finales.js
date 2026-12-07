@@ -823,10 +823,10 @@ function _finaleRenderEtapeIndispoAide(dispo) {
   });
 }
 
-// "en cours" (point 2 de l'issue, bascule "Commencer l'étape"/"Recommencer
-// l'étape") : reflète l'état RÉEL de la partie, jamais finaleEtapeChoisie
-// seul — choisir une étape dans le sélecteur ne lance rien tant que le
-// bouton n'a pas été cliqué.
+// "en cours" (issue #177 point 2, lancement direct issue #186) : reflète
+// l'état RÉEL de la partie, jamais finaleEtapeChoisie seul — distingue une
+// étape réellement en cours d'une simple présélection qui vient d'être
+// choisie dans le sélecteur.
 function _finaleEtapeEnCours(n) {
   if (!finaleActive) return false;
   if (n === 1) return finaleDemoActive;
@@ -864,10 +864,9 @@ function _finaleUpdateCommencerEtapeButton() {
 }
 
 // Étape 5, une fois une position au hasard lancée (issue #181, point 3) :
-// le bouton unique "Commencer l'étape"/"Recommencer l'étape" ci-dessus ne
-// convient plus ("Recommencer l'étape" prêterait à confusion avec "Autre
-// position au hasard") — masqué à l'étape 5, remplacé par deux boutons
-// distincts (#finale-etape5-boutons, templates/index.html) :
+// "Recommencer l'étape" ci-dessus ne convient plus (prêterait à confusion
+// avec "Autre position au hasard") — masqué à l'étape 5, remplacé par deux
+// boutons distincts (#finale-etape5-boutons, templates/index.html) :
 //   - "Position au hasard"/"Autre position au hasard" : label/.disabled
 //     repris TELS QUELS depuis le bouton existant #finale-random-start-btn
 //     (déjà tenu à jour par updateFinaleRandomButton(), finale_hasard.js,
@@ -1722,9 +1721,9 @@ function updateFinaleStatus() {
   statusEl.textContent = text;
   _finaleUpdateStatementTrait();
   _finaleVerifierRegle50Coups();
-  // Issue #177 : "Commencer l'étape"/"Recommencer l'étape" suit finaleWaiting
-  // (grisé pendant qu'une réponse serveur est attendue) — rappelé ici plutôt
-  // que dans chaque appelant de updateFinaleStatus(), déjà systématique.
+  // Issue #177 : "Recommencer l'étape" suit finaleWaiting (grisé pendant
+  // qu'une réponse serveur est attendue) — rappelé ici plutôt que dans
+  // chaque appelant de updateFinaleStatus(), déjà systématique.
   _finaleUpdateCommencerEtapeButton();
 }
 
