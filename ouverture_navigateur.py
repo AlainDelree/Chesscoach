@@ -1,8 +1,8 @@
 """
-ouverture_navigateur.py — ChessCoach (issue #182)
+ouverture_navigateur.py — ChessCoach (issues #182, #185)
 
-Ouverture différée du navigateur au démarrage de app.py : avant cette
-issue, `webbrowser.open(url_locale)` était appelé immédiatement, avant
+Ouverture différée du navigateur au démarrage de app.py : avant l'issue
+#182, `webbrowser.open(url_locale)` était appelé immédiatement, avant
 même `socketio.run` — le serveur (dont l'initialisation inclut Stockfish)
 n'acceptait alors pas encore de connexions, d'où « La connexion a échoué »
 dans le navigateur juste après le lancement.
@@ -12,6 +12,11 @@ et le fil d'arrière-plan qui l'utilise avant d'ouvrir le navigateur
 (`lancer_ouverture_differee`) — module séparé de app.py pour rester
 testable avec de vrais sockets sur des ports éphémères, sans dépendre du
 reste de l'application (même principe que port_selection.py).
+
+`decider_ouverture_navigateur` (issue #185) décide SI cette ouverture doit
+avoir lieu du tout : jamais lors d'un lancement automatisé (CCL, tests,
+scripts), qui ouvrirait sinon un onglet trompeur dans le vrai navigateur
+d'Alain — voir docs/contexte/syzygy_tailscale.md.
 """
 
 import logging
@@ -24,6 +29,23 @@ from typing import Callable, Optional
 logger = logging.getLogger(__name__)
 
 INTERVALLE_ESSAI_DEFAUT = 0.2
+
+
+def decider_ouverture_navigateur(valeur_env: str, terminal_interactif: bool) -> bool:
+    """Décide si le navigateur doit s'ouvrir automatiquement (issue #185).
+
+    `valeur_env` : contenu de config.NAVIGATEUR_FORCE (CHESSCOACH_NAVIGATEUR).
+    "0" force la non-ouverture, "1" force l'ouverture, même hors terminal
+    (ex. démonstration voulue depuis un script) ; toute autre valeur
+    (absente, invalide...) retombe sur `terminal_interactif`, qui doit
+    refléter l'entrée ET la sortie standard reliées à un terminal — un
+    lancement automatisé (CCL, tests, scripts) n'a jamais les deux, et ne
+    doit donc jamais ouvrir de page dans le vrai navigateur d'Alain."""
+    if valeur_env == "0":
+        return False
+    if valeur_env == "1":
+        return True
+    return terminal_interactif
 
 
 def connexion_acceptee(host: str, port: int, timeout: float = INTERVALLE_ESSAI_DEFAUT) -> bool:

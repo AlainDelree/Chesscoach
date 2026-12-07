@@ -271,6 +271,17 @@ OUVERTURE_NAVIGATEUR_DELAI_MAX = float(
     os.environ.get("CHESSCOACH_OUVERTURE_NAVIGATEUR_DELAI_MAX", "30")
 )
 
+# Ouverture automatique du navigateur (issue #185) : décidée par
+# ouverture_navigateur.decider_ouverture_navigateur selon que app.py est
+# lancé depuis un terminal interactif (entrée ET sortie standard reliées à
+# un terminal) — un lancement automatisé (CCL, tests, scripts) n'en a
+# jamais un, donc n'ouvre plus de page dans le vrai navigateur d'Alain.
+# CHESSCOACH_NAVIGATEUR="0" force la non-ouverture, "1" force l'ouverture
+# (même hors terminal) ; absente ou toute autre valeur, c'est ce test du
+# terminal qui décide. La fonction shell `coach` d'Alain lance toujours
+# depuis un terminal : l'ouverture continue de s'y produire sans réglage.
+NAVIGATEUR_FORCE = os.environ.get("CHESSCOACH_NAVIGATEUR", "")
+
 # Les deux modèles Claude choisissables depuis l'interface (issue #61) —
 # identifiants canoniques définis ici en un seul endroit, réutilisés par
 # app.py (sélecteur de l'en-tête) et par le fallback en cas de refus de

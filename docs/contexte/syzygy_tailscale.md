@@ -40,6 +40,19 @@ terminé). Délai maximal `config.OUVERTURE_NAVIGATEUR_DELAI_MAX` (30s par
 défaut) ; passé ce délai, pas d'ouverture, seulement l'adresse affichée
 dans la console pour ouverture manuelle.
 
+Ouverture CONDITIONNELLE au terminal (issue #185,
+`ouverture_navigateur.decider_ouverture_navigateur`) : navigateur ouvert
+seulement si entrée ET sortie standard sont reliées à un terminal
+interactif (lancement par Alain, dont l'alias `coach`) ; un lancement
+automatisé (CCL, tests, scripts) n'a jamais les deux et n'ouvre donc
+rien, juste le message « Navigateur non ouvert automatiquement :
+<adresse> ». Override explicite via `config.NAVIGATEUR_FORCE`
+(`CHESSCOACH_NAVIGATEUR` : `"0"` force la non-ouverture, `"1"` force
+l'ouverture même hors terminal). **Règle agent : tout serveur de test
+lancé par un agent (CCL/CCW) doit être lancé hors terminal interactif, ou
+avec `CHESSCOACH_NAVIGATEUR=0`** — jamais de page ouverte dans le vrai
+navigateur d'Alain pour une simple vérification.
+
 # Accès distant via Tailscale (issue #49)
 
 L'appli écoute par défaut sur toutes les interfaces (`config.HOST_DEFAUT`,
