@@ -1,6 +1,6 @@
-# Mode "Travail de finales" (issue #10, étoffé par les issues #13/#28/#29/#35-37/#52/#156/#157/#162/#168/#177)
+# Mode "Travail de finales" (issue #10, étoffé par les issues #13/#28/#29/#35-37/#52/#156/#157/#162/#168/#177/#181)
 
-## Parcours en 5 étapes (issue #177)
+## Parcours en 5 étapes (issue #177, finitions #181)
 
 Remplace, à l'écran, l'ancien ensemble disparate de boutons/case ("Voir une
 démonstration" / "Répétition guidée" / "Adversaire varié" / "Position au
@@ -18,6 +18,21 @@ demo-toggle-btn`/`#finale-repetition-start-btn`/`#finale-random-start-
 btn`/`#finale-restart-btn`), seulement masqués en permanence (classe CSS
 `.finale-etape-legacy-start-btn`, `board.css`) — aucun gestionnaire serveur
 ni code existant supprimé.
+
+**Étape 5, une fois lancée (issue #181 point 3)** : `#finale-etape-commencer-
+btn` ("Recommencer l'étape") prêterait à confusion avec "Autre position au
+hasard" — masqué à cette étape, remplacé par deux boutons dédiés
+(`#finale-etape5-boutons`, `_finaleUpdateEtape5Boutons()`, `finales.js`) :
+"Position au hasard"/"Autre position au hasard" (`#finale-etape5-random-
+btn`, label/`.disabled` repris TEL QUEL depuis `#finale-random-start-btn`
+— jamais une seconde logique de disponibilité, synchronisé depuis
+`updateFinaleRandomButton()`, `finale_hasard.js`) et "Rejouer cette
+position" (`#finale-etape5-replay-btn`, visible seulement une fois une
+position au hasard active, appelle `restartCurrentFinale()` telle quelle —
+même comportement que l'ancien "Recommencer cette finale" pour une
+position au hasard, via `relancerPositionPosee()`). "Enregistrer dans une
+liste" (`#finale-pose-save-panel`, groupe "Jouer") reste inchangé et
+utilisable dans les deux cas.
 
 **Correspondance avec l'organisation précédente** (groupes "Jouer" /
 "Démonstration" / "Aides", issue #168) :
@@ -37,11 +52,28 @@ d'Alain (voir "Les cases d'aide" ci-dessous). "Adversaire varié" n'est PAS
 une de ces trois aides : la case `#finale-adversaire-varie` reste
 physiquement dans ce même groupe (tests existants, `test_issue170`) mais
 masquée (`#finale-adversaire-varie-label`/`-sub`, `style.display`) hors
-étapes 4/5, où elle seule a un sens. Cochée par défaut dès qu'elle est
-rencontrée pour la première fois sur l'appareil (`_finaleEtapeMaybeDefaultAdversaireVarie`),
-puis mémorisée comme les trois aides (`FINALE_LS_ADVERSAIRE_VARIE`) —
-amendement à la description "décochée par défaut" ci-dessous, qui ne
-décrit plus que le réglage HTML de secours (sans JS).
+étapes 3 (après un écart de la recette)/4/5, où elle seule a un sens.
+Cochée par défaut dès qu'elle est rencontrée pour la première fois sur
+l'appareil (`_finaleEtapeMaybeDefaultAdversaireVarie`), puis mémorisée
+comme les trois aides (`FINALE_LS_ADVERSAIRE_VARIE`) — amendement à la
+description "décochée par défaut" ci-dessous, qui ne décrit plus que le
+réglage HTML de secours (sans JS).
+
+**Doublon de nom avec l'étape 4 (issue #181 point 1)** : le libellé affiché
+à côté de la case est désormais "Défenses variées de l'adversaire" (id/
+mémorisation localStorage/comportement de jeu INCHANGÉS — seul le texte
+visible change), pour ne plus porter le même nom que l'étape 4
+"Adversaire varié" du sélecteur ci-dessus (qui, lui, garde ce nom).
+Légende (`#finale-adversaire-varie-sub`) : "Compte à l'étape 3 (après un
+écart de la recette), à l'étape 4 et à l'étape 5 — sans effet aux étapes
+1/2." — vérifié dans le code avant d'écrire ce texte : la case est
+transmise (`adversaire_varie`) à CHAQUE `finale_move`/`finale_repetition_move`
+quelle que soit l'étape affichée côté client, mais n'a d'effet réel que
+quand le serveur appelle `_choisir_coup_adversaire_finale` pour un coup
+d'entraînement ORDINAIRE — jamais pendant la répétition elle-même (étape
+2, ou étape 3 tant que la recette est suivie), seulement une fois celle-ci
+abandonnée après un écart (étape 3) ou en entraînement normal/position au
+hasard (étapes 4/5).
 
 **Légendes** (textes fixes du programme, `FINALE_ETAPE_LEGENDES`,
 `finales.js` — jamais envoyées au coach/LLM) : affichée en dessous du
@@ -51,15 +83,35 @@ ouvre la liste complète, repliée par défaut.
 
 **Disponibilité** (`_finaleEtapeDisponibilites()`, rappelée à chaque
 nouvelle position connue par `updateFinaleEtapeSelector()`) :
-- Étape 1 : toujours disponible dès qu'une finale/mat/position est chargé
-  (repli Stockfish annoncé sur la ligne d'état si aucun PGN).
+- Étape 1 : disponible dès qu'une finale/mat/position est chargé, SAUF une
+  position tirée au hasard — même condition que le grisage réel de "Voir
+  une démonstration" (`griseParHasard`, `updateFinaleDemoToggleButton()`) :
+  une démonstration part toujours d'une position précise (PGN ou repli
+  Stockfish calculé pour CETTE position exacte), jamais d'un tirage au
+  hasard.
 - Étapes 2/3 : exigent au moins une ligne de démonstration VALIDE (même
-  condition que l'ancien bouton "Répétition guidée") — grisées avec
-  l'explication "pas de recette pour cette finale" sinon.
+  condition que l'ancien bouton "Répétition guidée") — grisées avec une
+  explication qui distingue la VRAIE cause (issue #181 point 2, cas
+  constaté : une position au hasard annonçait à tort "pas de recette pour
+  cette finale", alors que les lignes PGN existent et réapparaissent en
+  revenant sur la finale de bibliothèque) :
+  - finale de bibliothèque sans aucune ligne PGN associée : "pas de
+    recette pour cette finale" (message inchangé) ;
+  - position posée, importée OU tirée au hasard (`finaleCurrentIsPose`,
+    vrai pour les trois) : "une recette part d'une position précise :
+    indisponible pour une position posée, importée ou tirée au hasard" —
+    jamais le message ci-dessus, qui impliquerait à tort que c'est LA
+    FINALE qui manque de recette.
 - Étape 4 : toujours disponible dès qu'une finale/mat/position est chargé.
 - Étape 5 : exactement la condition de l'ancien bouton "Position au
   hasard" (une finale de la liste "Finales", jamais un mat/une position
   posée/importée).
+- Emplacement des messages (issue #181 point 2) : un `<div>` dédié juste
+  SOUS la radio concernée (`#finale-etape-indispo-1/2/3/5`,
+  `_finaleRenderEtapeIndispoAide()`) — jamais un message combiné unique
+  entre le sélecteur et la légende de l'étape choisie (ancien
+  `#finale-etape-indispo-aide`, supprimé : il y était trop loin de
+  l'étape concernée, et pouvait se confondre avec la légende qui suit).
 - "Camps inversés" (`#finale-inverser-camps`) : utilisable SEULEMENT à
   l'étape 4 (la recette/la position au hasard sont écrites pour un seul
   camp) — grisée avec explication pour les étapes 1/2/3/5
@@ -69,6 +121,19 @@ nouvelle position connue par `updateFinaleEtapeSelector()`) :
   indisponible) : l'étape choisie est revalidée selon la disponibilité
   réelle à chaque chargement — repli sur l'étape 4 (toujours disponible)
   si l'étape mémorisée ne l'est plus pour la finale choisie.
+
+**Messages "indisponible" du groupe "Démonstration" (issue #181 point 6)** :
+trois textes pouvaient s'empiler pour une position au hasard
+(`#finale-demo-hasard-aide`, `#finale-demo-add-aide` — "Ajouter une
+recette PGN" — et `#finale-repetition-aide`), tous les trois pour dire au
+fond la même chose ("la recette/la démonstration partent d'une position
+précise"). Désormais UNE SEULE phrase pour cette cause
+(`#finale-demo-hasard-aide`, inchangée) : `updateFinaleDemoAddButton()`
+(`finale_demo_add.js`) et `updateFinaleRepetitionButton()` (`finales.js`)
+masquent désormais leur propre texte quand `finaleCurrentIsHasard` est
+vrai (déjà expliqué juste au-dessus, même groupe) — leurs AUTRES causes
+(position posée non-hasard, "Camps inversés", aucune finale choisie,
+aucune ligne PGN) gardent chacune leur propre message, inchangé.
 
 **Étape 3, "Répétition sans filet" — seule logique réellement nouvelle**,
 construite sur la répétition guidée (`on_finale_repetition_move`, app.py) :
@@ -954,7 +1019,7 @@ lancement réussi) : réutilise `finale_add` tel quel (issue #13) — sans
 cette action, rien n'est jamais écrit dans `data/finales.json` pour une
 position posée.
 
-## Position au hasard (issue #175)
+## Position au hasard (issue #175, finitions #181)
 
 Bouton "Position au hasard" (groupe "Jouer", `#finale-random-start-btn`) :
 rejoue une finale de bibliothèque choisie dans la liste "Finales" (jamais un
@@ -989,20 +1054,57 @@ hasard`. Aléatoire : module `random`, graine fixée par les tests
 (`random.seed(n)`), réellement aléatoire sinon — même convention que
 `finale_adversaire_varie.py`.
 
-**Lancement** : le client reçoit la FEN générée (et le nom "Position au
-hasard : <nom de la finale>") puis la lance par le MÊME événement que le
-mode "Poser une position" (`finale_start_position`, avec `hasard: true`) —
-hachures/aides/retour en arrière/adversaire varié/règle des 50 coups
-fonctionnent donc sans aucun changement, et "Enregistrer dans une liste"
-reste utilisable après coup. La réponse `finale_started` porte en plus
-`position_hasard: true` (toujours accompagné de `position_posee: true`) et
-`lignes_demo: []` (jamais de ligne de démonstration pour une position
-tirée au hasard). "Recommencer cette finale" (`finaleCurrentIsPose` déjà
-vrai) rejoue EXACTEMENT la même position via `relancerPositionPosee()`
-(`static/finale_pose.js`, variable `_finalePoseStartHasard` répercutée dans
-le nouvel appel) ; le même bouton "Position au hasard" devient "Autre
-position au hasard" tant qu'une telle position est active et régénère
-depuis la même finale de bibliothèque (`finaleRandomSourceId`).
+**Lancement** : le client reçoit la FEN générée puis la lance par le MÊME
+événement que le mode "Poser une position" (`finale_start_position`, avec
+`hasard: true`) — hachures/aides/retour en arrière/adversaire varié/règle
+des 50 coups fonctionnent donc sans aucun changement, et "Enregistrer dans
+une liste" reste utilisable après coup. La réponse `finale_started` porte
+en plus `position_hasard: true` (toujours accompagné de
+`position_posee: true`) et `lignes_demo: []` (jamais de ligne de
+démonstration pour une position tirée au hasard). "Recommencer cette
+finale" (`finaleCurrentIsPose` déjà vrai) rejoue EXACTEMENT la même
+position via `relancerPositionPosee()` (`static/finale_pose.js`, variable
+`_finalePoseStartHasard` répercutée dans le nouvel appel) ; le même bouton
+"Position au hasard" devient "Autre position au hasard" tant qu'une telle
+position est active et régénère depuis la même finale de bibliothèque
+(`finaleRandomSourceId`) — voir aussi "Étape 5, une fois lancée" ci-dessus
+(issue #181), qui ajoute un second bouton "Rejouer cette position" à côté
+pour le même usage (`restartCurrentFinale()`).
+
+**Nom et description (issue #181 point 4)** : le nom complet de la finale
+d'origine et sa description ne décrivent jamais la position tirée au
+hasard (même matériel, mais cases différentes — ex. un pion peut tomber
+sur n'importe quelle colonne, pas seulement celle de la finale d'origine).
+`on_finale_random_generate` (app.py) renvoie donc un nom COURT, distinct
+du nom complet ("Position au hasard — matériel de : <nom de la finale>")
+et une description FIXE qui dit le matériel d'origine + le résultat
+théorique CONSERVÉ (verdict déjà calculé par `generer_position_hasard`,
+jamais un second calcul — "théoriquement gagnante pour vous"/"théoriquement
+nulle"/"théoriquement perdante pour vous"/repli générique si verdict
+`None`), suivie de la description d'origine en texte secondaire (même
+chaîne, préfixée d'une phrase qui dit explicitement qu'elle ne décrit PAS
+cette position précise) — reste consultable via le repli "Lire la suite"
+déjà existant de `#finale-statement` (`_finaleRenderStatementDesc`,
+`finales.js`) plutôt qu'un second champ à transmettre/afficher séparément.
+
+**Trait de la position tirée (issue #181 point 5, vérifié dans le code —
+comportement VOULU, rien changé)** : `finale_hasard.generer_position_hasard`
+préserve le trait de la FEN d'origine (`trait = board_origine.turn`, posé
+tel quel sur la position tirée, `_tirer_position`) — PAS un second tirage.
+Si ce trait laisse la main à l'ADVERSAIRE du camp d'Alain (ex. la finale
+"Roi et pion contre roi (colonne e)", `camp_alain="blancs"`, FEN de départ
+`... b ...`), `on_finale_start_position` (app.py, MÊME code que pour une
+finale de bibliothèque chargée normalement via `on_finale_start`) fait
+alors jouer l'adversaire automatiquement AVANT de répondre
+`finale_started` — la position affichée à l'écran a donc le trait à
+Alain, même quand la FEN tirée elle-même donnait le trait à l'adversaire.
+C'est ce qui explique le cas constaté par Alain (position tirée à partir
+de cette finale, trait affiché aux Blancs alors que la finale d'origine
+"donne le trait aux Noirs") : aucune incohérence, le même mécanisme
+d'ouverture automatique s'applique IDENTIQUEMENT en chargeant la finale
+d'origine elle-même (hors tirage au hasard) — comportement préexistant,
+documenté plus haut dans ce fichier (`on_finale_start`), jamais spécifique
+au hasard.
 
 **Démonstration/répétition guidée désactivées** (`finaleCurrentIsHasard`,
 `static/finales.js`) : aucun PGN de démonstration n'a de raison de

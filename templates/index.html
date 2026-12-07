@@ -2311,17 +2311,41 @@
                 Étape d'entraînement
                 <button type="button" id="finale-etapes-aide-btn" class="finale-etapes-aide-btn" onclick="toggleFinaleEtapesAide()" title="Voir les 5 légendes">?</button>
               </div>
+              <!-- Message de disponibilité par étape (issue #181, point 2) :
+                   un `<div>` dédié juste sous CHAQUE radio concernée (1/2/3/5 —
+                   l'étape 4 est toujours disponible), rempli par
+                   _finaleRenderEtapeIndispoAide() (finales.js) — jamais un
+                   message combiné unique entre le sélecteur et la légende
+                   (ancien emplacement, remplacé). -->
               <div id="finale-etapes-radios" class="finale-etapes-radios" role="radiogroup" aria-label="Étape d'entraînement">
                 <label class="finale-etape-radio"><input type="radio" name="finale-etape" id="finale-etape-radio-1" value="1" onchange="onFinaleEtapeChange()"> 1. Démonstration</label>
+                <div id="finale-etape-indispo-1" class="finale-etape-indispo" style="display:none;"></div>
                 <label class="finale-etape-radio"><input type="radio" name="finale-etape" id="finale-etape-radio-2" value="2" onchange="onFinaleEtapeChange()"> 2. Répétition guidée</label>
+                <div id="finale-etape-indispo-2" class="finale-etape-indispo" style="display:none;"></div>
                 <label class="finale-etape-radio"><input type="radio" name="finale-etape" id="finale-etape-radio-3" value="3" onchange="onFinaleEtapeChange()"> 3. Répétition sans filet</label>
+                <div id="finale-etape-indispo-3" class="finale-etape-indispo" style="display:none;"></div>
                 <label class="finale-etape-radio"><input type="radio" name="finale-etape" id="finale-etape-radio-4" value="4" onchange="onFinaleEtapeChange()" checked> 4. Adversaire varié</label>
                 <label class="finale-etape-radio"><input type="radio" name="finale-etape" id="finale-etape-radio-5" value="5" onchange="onFinaleEtapeChange()"> 5. Position au hasard</label>
+                <div id="finale-etape-indispo-5" class="finale-etape-indispo" style="display:none;"></div>
               </div>
-              <div id="finale-etape-indispo-aide" style="display:none; font-size:0.78rem; color:var(--cc-text-muted); margin-top:2px;"></div>
               <div id="finale-etape-legende" class="finale-etape-legende"></div>
               <div id="finale-etapes-aide-liste" class="finale-etapes-aide-liste" style="display:none;"></div>
               <button type="button" id="finale-etape-commencer-btn" class="finale-etape-commencer-btn" onclick="commencerFinaleEtape()" disabled>Commencer l'étape</button>
+              <!-- Étape 5, une fois une position au hasard lancée (issue #181,
+                   point 3) : le bouton unique ci-dessus ("Recommencer l'étape")
+                   prêterait à confusion avec "Autre position au hasard" —
+                   deux boutons distincts, masqués hors étape 5. Label/
+                   disponibilité du premier calqués sur le bouton existant
+                   #finale-random-start-btn (_finaleUpdateEtape5Boutons(),
+                   finales.js, appelée depuis updateFinaleRandomButton() —
+                   jamais une seconde logique de disponibilité). Le second
+                   ("Rejouer cette position") réutilise restartCurrentFinale()
+                   telle quelle (même comportement que l'ancien "Recommencer
+                   cette finale" pour une position au hasard). -->
+              <div id="finale-etape5-boutons" style="display:none; gap:8px; flex-wrap:wrap;">
+                <button type="button" id="finale-etape5-random-btn" class="finale-etape-commencer-btn" onclick="startFinaleRandomPosition()">Position au hasard</button>
+                <button type="button" id="finale-etape5-replay-btn" onclick="restartCurrentFinale()" style="display:none;">Rejouer cette position</button>
+              </div>
             </div>
 
             <!-- Groupe "Jouer" (suite) : actions sur la finale déjà chargée —
@@ -2585,12 +2609,18 @@
                 <div id="finale-repetition-indice-aide" style="display:none; font-size:0.78rem; color:var(--cc-text-muted); margin:-0.2rem 0 0.3rem 1.6rem;">Indisponible pendant la répétition guidée (comparerait à Stockfish, pas à la recette).</div>
                 <label><input type="checkbox" id="finale-afficher-coup-du" onchange="onFinaleCoupDuChange()"> Montrer le coup que j'aurais dû jouer</label>
                 <div style="font-size:0.78rem; color:var(--cc-text-muted); margin:-0.2rem 0 0.3rem 1.6rem;">Après un mauvais coup, affiche en rouge le coup qu'il fallait jouer.</div>
-                <!-- Issue #177, point 3 : cette case n'a de sens qu'aux
-                     étapes 4/5 (masquée sinon par updateFinaleEtapeSelector(),
-                     finales.js, via ces deux ids — jamais retirée du groupe
-                     "Aides" pour autant, voir test_issue170). -->
-                <label id="finale-adversaire-varie-label"><input type="checkbox" id="finale-adversaire-varie" onchange="onFinaleAdversaireVarieChange()"> Adversaire varié</label>
-                <div id="finale-adversaire-varie-sub" style="font-size:0.78rem; color:var(--cc-text-muted); margin:-0.2rem 0 0.3rem 1.6rem;">l'adversaire varie ses défenses</div>
+                <!-- Issue #177, point 3, renommée par l'issue #181 point 1
+                     (doublon avec le nom de l'étape 4 "Adversaire varié" du
+                     sélecteur ci-dessus, qui lui ne change pas) : cette case
+                     n'a de sens qu'aux étapes 3 (après un écart, voir
+                     on_finale_repetition_move, app.py)/4/5 — masquée sinon
+                     par updateFinaleEtapeSelector(), finales.js, via ces
+                     deux ids — jamais retirée du groupe "Aides" pour autant,
+                     voir test_issue170. Id/mémorisation localStorage/
+                     comportement de jeu INCHANGÉS, seul le texte affiché
+                     change. -->
+                <label id="finale-adversaire-varie-label"><input type="checkbox" id="finale-adversaire-varie" onchange="onFinaleAdversaireVarieChange()"> Défenses variées de l'adversaire</label>
+                <div id="finale-adversaire-varie-sub" style="font-size:0.78rem; color:var(--cc-text-muted); margin:-0.2rem 0 0.3rem 1.6rem;">Compte à l'étape 3 (après un écart de la recette), à l'étape 4 et à l'étape 5 — sans effet aux étapes 1/2.</div>
               </div>
             </div>
 

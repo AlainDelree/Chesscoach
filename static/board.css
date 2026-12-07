@@ -1154,7 +1154,10 @@
 .finale-inverser-camps-aide {
   font-size: 0.78rem;
   color: var(--cc-text-muted);
-  margin: 2px 0 0 26px;
+  /* Marge basse (issue #181, point 7) : sans elle, ce texte (visible par
+     ex. à l'étape 5/pour une position posée) restait collé au titre
+     "Étape d'entraînement" qui suit immédiatement dans #finale-extra-controls. */
+  margin: 2px 0 10px 26px;
 }
 
 /* ── Sélecteur d'étapes du mode finale (issue #177) ────────────────────────
@@ -1184,6 +1187,14 @@
   flex-shrink: 0;
 }
 .finale-etape-radio-disabled { color: var(--cc-text-muted); font-weight: 400; }
+/* Message de disponibilité par étape (issue #181, point 2) : juste sous la
+   radio concernée, jamais entre le sélecteur et la légende (ancien
+   emplacement unique, #finale-etape-indispo-aide, supprimé). */
+.finale-etape-indispo {
+  font-size: 0.78rem;
+  color: var(--cc-text-muted);
+  margin: -2px 0 4px 27px;
+}
 .finale-etapes-aide-btn {
   margin-left: 8px;
   width: 22px;

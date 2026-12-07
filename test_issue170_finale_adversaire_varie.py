@@ -415,10 +415,16 @@ class TestFinaleAdversaireVarieClientStatique(unittest.TestCase):
         self.assertNotIn("checked", balise)
 
     def test_explication_visible_presente(self):
+        # Issue #181, point 1 : case renommée "Défenses variées de
+        # l'adversaire" (doublon avec le nom de l'étape 4 "Adversaire varié"
+        # du sélecteur d'étapes) — légende mise à jour en conséquence.
         start = self.html.find('id="finale-adversaire-varie"')
         end = self.html.find("</div>", start)
         bloc = self.html[start:end]
-        self.assertIn("l'adversaire varie ses défenses", bloc)
+        self.assertIn("Défenses variées de l'adversaire", bloc)
+        self.assertIn("étape 3", bloc)
+        self.assertIn("étape 4", bloc)
+        self.assertIn("étape 5", bloc)
 
     def test_localstorage_memorisation_cablee(self):
         self.assertIn('const FINALE_LS_ADVERSAIRE_VARIE = "chesscoach_finale_adversaire_varie";', self.finales_js)

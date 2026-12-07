@@ -50,8 +50,14 @@ function updateFinaleDemoAddButton() {
   } else if (finaleDemoActive || finaleRepetitionActive) {
     aideEl.textContent = "Indisponible pendant une démonstration ou une répétition guidée en cours.";
     aideEl.style.display = "";
+  } else if (finaleCurrentIsHasard) {
+    // Issue #181, point 6 : déjà expliqué par #finale-demo-hasard-aide,
+    // juste au-dessus dans le même groupe "Démonstration" ("la recette/la
+    // démonstration partent d'une position précise") — jamais répété ici,
+    // pour ne plus empiler deux phrases qui disent la même chose.
+    aideEl.style.display = "none";
   } else if (finaleCurrentIsPose) {
-    aideEl.textContent = "Indisponible pour une position posée, importée ou tirée au hasard : choisissez une finale dans la liste « Finales ».";
+    aideEl.textContent = "Indisponible pour une position posée ou importée : choisissez une finale dans la liste « Finales ».";
     aideEl.style.display = "";
   } else {
     aideEl.textContent = "Choisissez d'abord une finale dans la liste « Finales » (indisponible pour un mat).";

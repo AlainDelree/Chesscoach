@@ -159,7 +159,11 @@ class TestFinaleEtapesClientStatique(unittest.TestCase):
         fonction = fonction[:fonction.find("\n}\n") + 3]
         self.assertIn("finaleDemoLignes.some((l) => l.valide)", fonction)
         self.assertIn('document.getElementById("finale-random-start-btn")', fonction)
-        self.assertIn("1: { dispo: finaleActive", fonction)
+        # Issue #181, point 2 : l'étape 1 est désormais aussi indisponible
+        # pour une position tirée au hasard (démonstration grisée dans ce
+        # cas, updateFinaleDemoToggleButton) — voir test_issue181.py pour le
+        # détail des causes distinguées par étape.
+        self.assertIn("dispo: finaleActive && !finaleCurrentIsHasard", fonction)
         self.assertIn("4: { dispo: finaleActive", fonction)
 
     # ── Mémorisation + repli (point 8) ──────────────────────────────────

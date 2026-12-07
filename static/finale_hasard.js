@@ -49,6 +49,14 @@ function updateFinaleRandomButton() {
   btn.disabled = finaleWaiting || finaleRandomPending || !(disponibleDepuisLaListe || disponiblePourRegenerer);
   btn.textContent = finaleCurrentIsHasard ? "Autre position au hasard" : "Position au hasard";
 
+  // Issue #181, point 3 : les deux boutons de l'étape 5 du sélecteur
+  // d'étapes (#finale-etape5-boutons, finales.js) reprennent TEL QUEL le
+  // libellé/.disabled de ce bouton-ci — jamais une seconde logique de
+  // disponibilité pour la même condition. Appelé ici (pas seulement depuis
+  // updateFinaleEtapeSelector()) pour rester à jour même quand ce bouton
+  // change seul (ex. échec de finale_random_generate, voir plus bas).
+  if (typeof _finaleUpdateEtape5Boutons === "function") _finaleUpdateEtape5Boutons();
+
   const aideEl = document.getElementById("finale-random-aide");
   if (!aideEl) return;
   if (disponiblePourRegenerer || disponibleDepuisLaListe) {

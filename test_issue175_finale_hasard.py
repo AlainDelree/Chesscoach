@@ -362,7 +362,9 @@ class TestFinaleHasardServeur(unittest.TestCase):
         rep = self._evt(self.client.get_received(), "finale_random_generate_response")["args"][0]
         self.assertNotIn("error", rep)
         self.assertEqual(rep["camp_alain"], entry["camp_alain"])
-        self.assertEqual(rep["nom"], f"Position au hasard : {entry['nom']}")
+        # Issue #181, point 4 : nom court distinct du nom complet de la
+        # finale d'origine (qui ne décrit pas cette position précise).
+        self.assertEqual(rep["nom"], f"Position au hasard — matériel de : {entry['nom']}")
         materiel_origine = sorted(finale_hasard.materiel_depuis_fen(entry["fen"]))
         materiel_genere = sorted(finale_hasard.materiel_depuis_fen(rep["fen"]))
         self.assertEqual(materiel_origine, materiel_genere)
@@ -406,7 +408,7 @@ class TestFinaleHasardServeur(unittest.TestCase):
         rep = self._evt(self.client.get_received(), "finale_started")["args"][0]
         self.assertTrue(rep["position_posee"])
         self.assertTrue(rep["position_hasard"])
-        self.assertEqual(rep["nom"], f"Position au hasard : {entry['nom']}")
+        self.assertEqual(rep["nom"], f"Position au hasard — matériel de : {entry['nom']}")
         self.assertEqual(rep["lignes_demo"], [])
         # Hachures présentes (point 8 : "hachures présentes").
         self.assertIn("king_restricted_squares", rep)
