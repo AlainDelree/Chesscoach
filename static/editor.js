@@ -40,17 +40,28 @@
  * _editorNotifyPositionChanged() garantit qu'il continue toujours à
  * appeler editor_validate exactement comme avant, quelle que soit la
  * valeur de editorPoseActive.
+ *
+ * Issue #188 : même principe pour la phase 1 ("position de départ") du
+ * panneau "Enregistrer une recette sur l'échiquier" (static/finale_record.js)
+ * — troisième conteneur de palette/suppression (EDITOR_PALETTE_CONTAINER_IDS/
+ * EDITOR_TRASH_IDS) et troisième drapeau `editorRecordActive`, qui appelle sa
+ * propre vérification (finaleRecordPoseCheck, légalité + issue théorique
+ * informative, jamais bloquante) via le même dispatcher — toujours sans
+ * dupliquer la pose elle-même. Un seul des trois panneaux commande
+ * l'échiquier à la fois (mutuellement exclusifs côté appelant).
  */
 
 const EDITOR_PALETTE_PIECES = ["K", "Q", "R", "B", "N", "P", "k", "q", "r", "b", "n", "p"];
 
-// Issue #164 : deux conteneurs possibles pour la même palette/le même
-// mécanisme de suppression par glisser-déposer — #editor-palette (cet
-// onglet, inchangé) et #finale-pose-palette (panneau "Poser une position"
-// du mode finale, static/finale_pose.js). Construits par EXACTEMENT les
+// Issue #164 (étendu #188) : plusieurs conteneurs possibles pour la même
+// palette/le même mécanisme de suppression par glisser-déposer —
+// #editor-palette (cet onglet, inchangé), #finale-pose-palette (panneau
+// "Poser une position" du mode finale, static/finale_pose.js) et
+// #finale-record-palette (phase 1 de "Enregistrer une recette sur
+// l'échiquier", static/finale_record.js). Construits par EXACTEMENT les
 // mêmes fonctions ci-dessous, jamais une seconde implémentation.
-const EDITOR_PALETTE_CONTAINER_IDS = ["editor-palette", "finale-pose-palette"];
-const EDITOR_TRASH_IDS             = ["editor-trash", "finale-pose-trash"];
+const EDITOR_PALETTE_CONTAINER_IDS = ["editor-palette", "finale-pose-palette", "finale-record-palette"];
+const EDITOR_TRASH_IDS             = ["editor-trash", "finale-pose-trash", "finale-record-trash"];
 
 let editorPosition      = {};   // grille {"file-rank": pièce}, même format que fenToBoard()
 let editorTool          = null; // { type: "piece", piece } | { type: "delete" } | null
@@ -61,6 +72,10 @@ let editorLastValid     = false;
 // finale commande l'échiquier partagé (voir finale_pose.js) — jamais mis à
 // vrai par ce fichier lui-même.
 let editorPoseActive    = false;
+// Issue #188 : vrai tant que la phase 1 ("position de départ") du panneau
+// "Enregistrer une recette sur l'échiquier" commande l'échiquier partagé
+// (voir finale_record.js) — jamais mis à vrai par ce fichier lui-même.
+let editorRecordActive  = false;
 
 // Camp qu'Alain doit jouer (finale_add) : distinct du trait FEN — comme le
 // documente finales.py, la position de référence roi_pion_colonne_e a par
@@ -193,11 +208,12 @@ function onEditorDeleteToolClick() {
 // ── Clic sur l'échiquier (source/destination) ───────────────────────────────
 
 function onEditorBoardClick(e) {
-  // Issue #164 : accepté aussi quand le panneau "Poser une position" du
-  // mode finale commande l'échiquier (editorPoseActive) — comportement de
-  // cet onglet inchangé par ailleurs (activeMode !== "editor" seul suffit
-  // toujours à bloquer les autres modes).
-  if (activeMode !== "editor" && !editorPoseActive) return;
+  // Issue #164 (étendu #188) : accepté aussi quand le panneau "Poser une
+  // position" du mode finale (editorPoseActive) OU la phase 1 du panneau
+  // "Enregistrer une recette sur l'échiquier" (editorRecordActive) commande
+  // l'échiquier — comportement de cet onglet inchangé par ailleurs
+  // (activeMode !== "editor" seul suffit toujours à bloquer les autres modes).
+  if (activeMode !== "editor" && !editorPoseActive && !editorRecordActive) return;
   const sqEl = e.target.closest(".square");
   if (!sqEl) return;
   const id = sqEl.id.replace("sq-", "");
@@ -306,20 +322,24 @@ function _editorResetState(trait, campAlain, touched) {
 
 // ── Trait / validation ──────────────────────────────────────────────────────
 
-// Dispatcher de validation (issue #164) : l'onglet "Éditeur de position"
-// autonome continue TOUJOURS d'appeler editor_validate (priorité donnée à
-// activeMode === "editor", comportement inchangé quelle que soit
-// editorPoseActive) ; le panneau "Poser une position" du mode finale
-// (editorPoseActive, finale_pose.js) appelle sa propre vérification
-// étendue (finalePoseCheck, fin de partie + issue théorique en plus de la
-// légalité) via le même point d'entrée, sans dupliquer la logique de pose
-// ci-dessus qui l'invoque (onEditorBoardClick/onEditorSquareDrop/
-// onEditorTrashDrop).
+// Dispatcher de validation (issue #164, étendu #188) : l'onglet "Éditeur de
+// position" autonome continue TOUJOURS d'appeler editor_validate (priorité
+// donnée à activeMode === "editor", comportement inchangé quelle que soit
+// editorPoseActive/editorRecordActive) ; le panneau "Poser une position" du
+// mode finale (editorPoseActive, finale_pose.js) OU la phase 1 de
+// "Enregistrer une recette sur l'échiquier" (editorRecordActive,
+// finale_record.js) appellent chacun leur propre vérification étendue
+// (finalePoseCheck/finaleRecordPoseCheck, fin de partie + issue théorique en
+// plus de la légalité) via le même point d'entrée, sans dupliquer la
+// logique de pose ci-dessus qui l'invoque (onEditorBoardClick/
+// onEditorSquareDrop/onEditorTrashDrop).
 function _editorNotifyPositionChanged() {
   if (activeMode === "editor") {
     editorValidate();
   } else if (editorPoseActive && typeof finalePoseCheck === "function") {
     finalePoseCheck();
+  } else if (editorRecordActive && typeof finaleRecordPoseCheck === "function") {
+    finaleRecordPoseCheck();
   } else {
     editorValidate();
   }

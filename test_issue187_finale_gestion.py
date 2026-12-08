@@ -109,18 +109,18 @@ class TestFinaleGestionClientStatique(unittest.TestCase):
 
     # -- Étape 2 : "À partir de" -----------------------------------------------
 
-    def test_etape2_trois_choix_echiquier_grise_pour_une_recette(self):
+    def test_etape2_trois_choix_disponibles_y_compris_pour_une_recette(self):
+        # Depuis l'issue #188, les trois choix sont utilisables pour les
+        # deux types de l'étape 1 — "Position sur l'échiquier" pour une
+        # recette n'est plus grisé.
         bloc = extraire_jusqu_au_repere(self.html, 'id="finale-gestion-etape2"', ['id="finale-gestion-content"'])
         self.assertIsNotNone(bloc)
         for id_ in ("finale-gestion-source-fichier", "finale-gestion-source-texte", "finale-gestion-source-echiquier"):
             self.assertIn(f'id="{id_}"', bloc)
         self.assertIn('id="finale-gestion-echiquier-indispo"', bloc)
-        self.assertIn("bientôt disponible", bloc)
 
         fonction = extraire_bloc_accolades(self.js, "function _finaleGestionSyncEtape2Disponibilite()")
         self.assertIsNotNone(fonction)
-        self.assertIn('echiquierRadio.disabled = true', fonction)
-        self.assertIn('echiquierIndispo.style.display = ""', fonction)
 
     # -- Point 1 bis : un seul panneau/une seule zone de saisie à la fois ----
 
@@ -133,8 +133,9 @@ class TestFinaleGestionClientStatique(unittest.TestCase):
 
         fonction = extraire_bloc_accolades(self.js, "function _finaleGestionCiblePourEtat()")
         self.assertIsNotNone(fonction)
-        # Une seule cible possible à la fois, jamais deux.
-        self.assertEqual(fonction.count("return"), 4)
+        # Une seule cible possible à la fois, jamais deux. (5 depuis
+        # l'issue #188 : une branche de plus pour "finale-record-panel".)
+        self.assertEqual(fonction.count("return"), 5)
 
         fonction_affichage = extraire_bloc_accolades(self.js, "function _finaleGestionAfficherPanneauCible()")
         self.assertIsNotNone(fonction_affichage)

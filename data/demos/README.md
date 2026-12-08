@@ -60,6 +60,17 @@ défaut).
 - **Doublon** : une ligne dont la suite de coups est identique à une ligne
   déjà enregistrée pour cette position n'est jamais réécrite.
 
+### Troisième façon de fournir une recette : sur l'échiquier (issue #188)
+
+Toujours à l'étape 2, « Position sur l'échiquier » construit la recette en
+jouant les coups directement dans ChessCoach (position de départ posée sur
+l'échiquier, coups des deux camps, commentaires) au lieu de fournir un
+fichier ou un texte déjà écrits ailleurs — voir
+`docs/contexte/finales.md`. Le texte PGN obtenu passe ensuite par
+EXACTEMENT le même chemin que « Coller du texte » ci-dessus (mêmes
+vérifications, même détection de doublon, même nommage automatique) : rien
+de ce qui précède ne change selon la façon dont la recette a été fournie.
+
 ## Format attendu
 
 - **Un fichier `.pgn` par finale**, directement dans ce dossier (pas de

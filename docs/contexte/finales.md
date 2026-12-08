@@ -1073,11 +1073,12 @@ exercice)" (coché par défaut) ou "Une recette de démonstration (suite de
 coups à suivre)", chacune avec sa propre phrase d'explication.
 
 **Étape 2, "À partir de"** : "Fichier PGN" / "Coller du texte" / "Position
-sur l'échiquier". Pour une recette, "Position sur l'échiquier" reste
-visible mais grisée (`_finaleGestionSyncEtape2Disponibilite()`), avec
-l'explication "bientôt disponible..." — enregistrer une recette en jouant
-directement sur l'échiquier n'est pas couvert par cette issue, seul
-l'emplacement est prévu pour une issue suivante.
+sur l'échiquier". Depuis l'issue #188, les trois choix sont utilisables
+pour les deux types de l'étape 1 — "Position sur l'échiquier" pour une
+recette ouvre le panneau en trois phases décrit dans "Enregistrer une
+recette sur l'échiquier" ci-dessous (`_finaleGestionSyncEtape2Disponibilite()`
+ne fait plus rien, conservé comme point d'entrée pour un futur cas
+d'indisponibilité).
 
 **Étape 3** : les panneaux réutilisés tels quels, `#finale-pgn-import-panel`
 (étapes 1 à 3 de l'issue #163 ; case "Enregistrer aussi la suite comme
@@ -1115,6 +1116,127 @@ démonstration/répétition en cours, avec une seule phrase d'explication à
 la fois (jamais empilée avec une autre), distincte selon la cause
 ("Quittez la répétition en cours..."/"Arrêtez la démonstration en
 cours...").
+
+## Enregistrer une recette sur l'échiquier (issue #188)
+
+Rend utilisable le choix "Position sur l'échiquier" pour "Une recette de
+démonstration" du panneau ci-dessus, laissé grisé par l'issue #187 :
+permet de créer une recette complète (position de départ, coups des deux
+camps, commentaires) directement dans ChessCoach, sans passer par un autre
+programme (AlChess) ni par un fichier PGN manuel. Panneau dédié
+(`#finale-record-panel`, `static/finale_record.js`), trois phases, jamais
+deux affichées à la fois.
+
+**Phase 1, position de départ** : réutilise TEL QUEL l'éditeur de position
+(`static/editor.js` — palette, pose par clic/glisser-déposer, construction
+de la FEN) via un TROISIÈME drapeau partagé, `editorRecordActive`, à côté
+de `editorPoseActive` (mode "Poser une position", ci-dessous) — même
+principe exact (`EDITOR_PALETTE_CONTAINER_IDS`/`EDITOR_TRASH_IDS` étendus à
+`finale-record-palette`/`finale-record-trash`, `_editorNotifyPositionChanged()`
+étendu d'une branche `finaleRecordPoseCheck()`). Vérification continue
+réutilisant `finale_pose_check` (app.py, stateless, n'écrit jamais rien)
+TELLE QUELLE, mais SANS jamais exiger que la position soit gagnante
+(contrairement à "Poser une position") — le verdict théorique n'est
+affiché qu'à titre d'information, jamais une confirmation bloquante.
+"Valider la position de départ" fait basculer en phase 2 — si une partie/
+démonstration de finale est en cours sur l'échiquier partagé, confirmation
+("Abandonner la partie en cours ?", même message que le changement d'étape)
+avant de l'abandonner.
+
+**Phase 2, enregistrement des coups** : ENTIÈREMENT CÔTÉ CLIENT, un objet
+chess.js dédié (`finaleRecordGame`), jamais d'appel à Stockfish ni au coach
+— clic-source/clic-destination pour les DEUX camps à tour de rôle selon le
+trait (même mécanique que `static/free_play.js`, qui joue déjà les deux
+camps), aucune aide du mode finale affichée (hachures/indices/verdicts :
+ni `finaleActive` ni `renderFinaleBoard()` ne sont jamais utilisés par ce
+panneau — `renderBoard()`, `board.js`, reconstruit le `className` de
+chaque case à chaque appel, donc ne laisse jamais traîner une hachure
+d'une partie précédente). Choix de la pièce de promotion si besoin
+(`#finale-record-promotion`, Dame/Tour/Fou/Cavalier) — AUCUN autre mode de
+l'application ne propose ce choix (`free_play.js`/`pedagogic.js`/
+`opening.js`/`exercise.js`/`finales.js` promeuvent tous systématiquement
+en dame) : un essai de promotion dame immédiatement annulé confirme la
+légalité du coup avant d'ouvrir le sélecteur, qui rejoue le coup avec la
+pièce choisie. Liste des coups (`#finale-record-moves`, numérotation
+habituelle y compris quand les Noirs jouent en premier — `"1... <coup>"`
+puis des paires numérotées normalement), chaque coup cliquable pour
+recharger/modifier son commentaire dans le même champ "Commentaire de ce
+coup" (`finaleRecordComments`, tableau parallèle à l'historique chess.js) ;
+"Introduction de la recette" est un champ séparé (commentaire avant le
+premier coup). "Reculer d'un coup"/"Recommencer l'enregistrement" ne
+perdent jamais la position de départ déjà validée (`finaleRecordStartFen`
+inchangé) — "Reculer" retire le dernier coup ET son commentaire, aligné
+sur l'historique. Un mat atteint est signalé (`#finale-record-mate-info`)
+sans jamais naviguer automatiquement — "Terminer et vérifier" reste le
+même bouton.
+
+**Phase 3, fin** : construit le texte PGN (en-têtes `Event`/`Result`/
+`SetUp`/`FEN`, titre tapé par Alain ou valeur par défaut explicite,
+commentaires entre accolades avec neutralisation des accolades SAISIES —
+remplacées par des parenthèses, jamais supprimées silencieusement — pour
+ne jamais casser la syntaxe de commentaire PGN) puis le passe EXACTEMENT
+par le même chemin qu'un texte collé : pose ce texte dans
+`#finale-demo-add-textarea` (la zone de "Coller du texte" de "Ajouter une
+recette PGN" ci-dessus) et appelle `finaleGestionRecetteVerifierEtEnregistrer()`
+TELLE QUELLE — mêmes vérifications serveur, même détection de doublon,
+même rattachement à une finale (finale liée automatiquement/nouvelle
+finale créée/remplacement de position, avec les mêmes confirmations),
+même nom de fichier construit par le programme (`finale_demo_add.py`,
+INCHANGÉ par cette issue : zéro nouvelle route serveur). Si la ligne ne se
+termine pas par un mat, avertissement + confirmation CÔTÉ CLIENT
+uniquement (le serveur, réutilisé tel quel, ne l'a jamais exigé). "Camp
+d'Alain" se préremplit, lors de la création d'une nouvelle finale à
+l'étape 4, avec le camp choisi en phase 1 (`finaleRecordStartCampAlain`).
+"Télécharger le PGN" (`Blob`/`URL.createObjectURL`, fichier local,
+indépendant du chemin d'enregistrement ci-dessus) pour un usage dans un
+autre programme.
+
+**Piège trouvé par la vérification en navigateur réel, corrigé** :
+`#finale-gestion-recette-etape4` (étape 4, "rattachement à une finale",
+construite par JS dans `static/finale_gestion.js`) vit normalement dans
+`#finale-demo-add-panel` ("Fichier PGN"/"Coller du texte") — ce panneau
+restant masqué pendant tout un enregistrement sur l'échiquier
+(`_finaleGestionAfficherPanneauCible()` ne montre que `#finale-record-panel`
+pour la combinaison recette+échiquier), l'étape 4 se construisait bien
+(JS, `style.display:flex` posé sur elle-même) mais restait invisible pour
+Alain, son conteneur parent étant masqué. Corrigé par relocalisation DOM
+(même principe que `_finaleRecordPaletteRelocateToBoard`/`-RestoreHome` pour
+la palette) : `_finaleRecordEtape4RelocateToPhase3()` déplace ce `<div>`
+dans un emplacement dédié de la phase 3 (`#finale-record-etape4-slot`) à
+l'ouverture du panneau d'enregistrement, `_finaleRecordEtape4RestoreHome()`
+le replace à sa position d'origine (repère `#finale-gestion-recette-etape4-
+home`) à la fermeture — jamais sa logique de construction/ses événements
+réécrits, uniquement sa position DOM.
+
+**Piège rencontré en écrivant ce module** (à ne pas reproduire) : un
+commentaire d'introduction placé sur SA PROPRE LIGNE avant le premier coup
+(`{intro}\n1. e4 ...`) fait perdre TOUS les coups à la relecture — PAS un
+défaut d'écriture du commentaire lui-même, mais de la séparation en-têtes/
+movetext de `finale_pgn_import._assainir_partie` (coupure sur le premier
+`"\n\n"`) combinée au retrait du commentaire par
+`_retirer_variantes_et_commentaires` (qui retire le texte entre
+accolades mais jamais le retour à la ligne qui l'entourait) : le résultat
+contient alors `"\n\n\n"` juste avant le premier coup, que
+`chess.pgn.read_game` (python-chess) lit à tort comme "aucun coup pour
+cette partie" plutôt que comme une seule ligne blanche surnuméraire —
+vérifié par essai direct avant d'écrire ce fichier. Corrigé en gardant
+TOUJOURS le commentaire d'introduction sur LA MÊME LIGNE que le début du
+movetext (`{intro} 1. e4 ...`, un espace plutôt qu'un retour à la ligne) —
+`_finaleRecordBuildPgnText()`, `static/finale_record.js`.
+
+**Perte de travail non enregistré (point 5 de l'issue)** : `_finaleRecordInProgress`
+(vrai dès la phase 1 validée jusqu'à l'enregistrement réussi ou l'abandon
+confirmé) protège deux points d'entrée, tous deux dans `static/
+finale_gestion.js` — changer de panneau à l'intérieur de "Gestion..."
+(`_finaleGestionAfficherPanneauCible()`) et refermer tout le panneau
+(`toggleFinaleGestionPanel()`) — chacun via `_finaleRecordConfirmerAbandon()`
+("L'enregistrement de la recette en cours n'est pas sauvegardé —
+l'abandonner ?"), qui annule le changement de radios si refusé. Aucun
+enregistrement automatique en arrière-plan. Limite connue, acceptée :
+changer de finale dans les listes "Finales"/"Mats" ou démarrer une
+démonstration/répétition pendant un enregistrement en cours ne sont PAS
+protégés par cette même confirmation (entrées moins directes, non
+couvertes par cette issue).
 
 ## Mode "Poser une position" (issue #164)
 

@@ -26,6 +26,13 @@ function toggleFinaleGestionPanel() {
   if (!body) return;
   const ouvert = body.style.display !== "none" && body.style.display !== "";
   if (ouvert) {
+    // Issue #188, point 5 : "Quitter le panneau... demande confirmation
+    // avant de perdre le travail non enregistré" — même garde que pour un
+    // changement de panneau à l'intérieur de "Gestion...".
+    if (_finaleGestionPanelOuvert === "finale-record-panel"
+        && typeof _finaleRecordConfirmerAbandon === "function" && !_finaleRecordConfirmerAbandon()) {
+      return;
+    }
     _finaleGestionSetCollapsed(true);
   } else {
     // Point 5 : grisé pendant une démonstration/répétition en cours — ne
@@ -109,27 +116,14 @@ function _finaleGestionSource() {
   return "fichier";
 }
 
-// Une recette ne peut pas (encore) s'enregistrer en jouant sur l'échiquier
-// (point 3 de l'issue) : l'option reste visible mais grisée, avec une courte
-// explication — jamais retirée, pour que son emplacement soit déjà prévu
-// pour une issue suivante qui la rendra utilisable.
+// Issue #188 : une recette peut désormais s'enregistrer en jouant les coups
+// sur l'échiquier (static/finale_record.js) — l'option "Position sur
+// l'échiquier" n'est donc plus grisée pour "Une recette de démonstration"
+// (seul cas que l'issue #187 laissait grisé, point 3 de son issue). Cette
+// fonction ne fait donc plus rien, conservée (appelée depuis
+// onFinaleGestionChange()) pour qu'un futur cas d'indisponibilité ait déjà
+// son point d'entrée.
 function _finaleGestionSyncEtape2Disponibilite() {
-  const type = _finaleGestionType();
-  const echiquierRadio = document.getElementById("finale-gestion-source-echiquier");
-  const echiquierIndispo = document.getElementById("finale-gestion-echiquier-indispo");
-  if (type === "recette") {
-    if (echiquierRadio) {
-      if (echiquierRadio.checked) {
-        const fichierRadio = document.getElementById("finale-gestion-source-fichier");
-        if (fichierRadio) fichierRadio.checked = true;
-      }
-      echiquierRadio.disabled = true;
-    }
-    if (echiquierIndispo) echiquierIndispo.style.display = "";
-  } else {
-    if (echiquierRadio) echiquierRadio.disabled = false;
-    if (echiquierIndispo) echiquierIndispo.style.display = "none";
-  }
 }
 
 // Panneau actuellement affiché dans #finale-gestion-content (id ou null) —
@@ -143,8 +137,12 @@ function _finaleGestionCiblePourEtat() {
   const source = _finaleGestionSource();
   if (type === "position" && source === "echiquier") return "finale-pose-panel";
   if (type === "position") return "finale-pgn-import-panel";
-  if (type === "recette" && source !== "echiquier") return "finale-demo-add-panel";
-  return null; // recette + échiquier : rien à afficher (grisé, point 3)
+  // Issue #188 : recette + échiquier ouvre désormais le panneau
+  // d'enregistrement en trois phases (static/finale_record.js), plutôt que
+  // de rester grisé (issue #187, point 3).
+  if (type === "recette" && source === "echiquier") return "finale-record-panel";
+  if (type === "recette") return "finale-demo-add-panel";
+  return null;
 }
 
 function _finaleGestionFermerPanneau(id) {
@@ -154,7 +152,35 @@ function _finaleGestionFermerPanneau(id) {
     closeFinalePosePanel();
   } else if (id === "finale-demo-add-panel" && typeof closeFinaleDemoAddPanel === "function") {
     closeFinaleDemoAddPanel();
+  } else if (id === "finale-record-panel" && typeof closeFinaleRecordPanel === "function") {
+    closeFinaleRecordPanel();
   }
+}
+
+// Issue #188, point 5 : radios étapes 1/2 correspondant à un panneau donné
+// — utilisé pour les revenir en arrière quand une confirmation
+// ("abandonner l'enregistrement en cours ?"/"abandonner la partie en
+// cours ?") est refusée, sans jamais changer de panneau affiché.
+function _finaleGestionRadiosPourPanneau(id) {
+  if (id === "finale-pose-panel") return { type: "position", source: "echiquier" };
+  if (id === "finale-pgn-import-panel") return { type: "position", source: "fichier" };
+  if (id === "finale-demo-add-panel") return { type: "recette", source: "fichier" };
+  if (id === "finale-record-panel") return { type: "recette", source: "echiquier" };
+  return null;
+}
+
+function _finaleGestionAppliquerRadios(type, source) {
+  const typeEl = document.getElementById(type === "recette" ? "finale-gestion-type-recette" : "finale-gestion-type-position");
+  if (typeEl) typeEl.checked = true;
+  const sourceId = source === "echiquier" ? "finale-gestion-source-echiquier"
+    : source === "texte" ? "finale-gestion-source-texte" : "finale-gestion-source-fichier";
+  const sourceEl = document.getElementById(sourceId);
+  if (sourceEl) sourceEl.checked = true;
+}
+
+function _finaleGestionAnnulerChangementDeCible() {
+  const radios = _finaleGestionRadiosPourPanneau(_finaleGestionPanelOuvert);
+  if (radios) _finaleGestionAppliquerRadios(radios.type, radios.source);
 }
 
 // Un seul panneau à la fois (point 1 de l'issue) : jamais deux zones de
@@ -162,6 +188,28 @@ function _finaleGestionFermerPanneau(id) {
 function _finaleGestionAfficherPanneauCible() {
   const target = _finaleGestionCiblePourEtat();
   if (target === _finaleGestionPanelOuvert) return;
+
+  // Issue #188, point 5 : un enregistrement en cours (position de départ
+  // déjà validée, phase 2/3) ne doit jamais se perdre silencieusement en
+  // changeant de panneau — jamais pour les trois autres panneaux
+  // (réutilisés tels quels, sans travail à sauvegarder côté client).
+  if (_finaleGestionPanelOuvert === "finale-record-panel"
+      && typeof _finaleRecordConfirmerAbandon === "function" && !_finaleRecordConfirmerAbandon()) {
+    _finaleGestionAnnulerChangementDeCible();
+    return;
+  }
+
+  // Issue #188, point 2 : ouvrir l'enregistrement sur l'échiquier prend
+  // immédiatement la main sur l'échiquier partagé — si une partie/
+  // démonstration de finale y est en cours, confirmation avant de
+  // l'abandonner (même message que le changement d'étape, finales.js).
+  if (target === "finale-record-panel"
+      && typeof _finaleEtapePartieEnCours === "function" && _finaleEtapePartieEnCours()
+      && !window.confirm("Abandonner la partie en cours ?")) {
+    _finaleGestionAnnulerChangementDeCible();
+    return;
+  }
+
   _finaleGestionFermerPanneau(_finaleGestionPanelOuvert);
   _finaleGestionResetRecetteEtape4();
   _finaleGestionPanelOuvert = target;
@@ -171,6 +219,8 @@ function _finaleGestionAfficherPanneauCible() {
     openFinalePosePanel();
   } else if (target === "finale-demo-add-panel" && typeof openFinaleDemoAddPanel === "function") {
     openFinaleDemoAddPanel();
+  } else if (target === "finale-record-panel" && typeof openFinaleRecordPanel === "function") {
+    openFinaleRecordPanel();
   }
 }
 
@@ -419,6 +469,13 @@ function _finaleGestionRecetteAfficherCreation() {
   campSelect.id = "finale-gestion-creation-camp";
   campSelect.className = "cc-select";
   campSelect.innerHTML = '<option value="blancs">Blancs</option><option value="noirs">Noirs</option>';
+  // Issue #188 : préremplit avec le camp choisi en phase 1 de
+  // l'enregistrement sur l'échiquier ("Alain joue : ..."), s'il y en a un —
+  // jamais pour un PGN importé/collé (finaleRecordStartCampAlain reste null
+  // tant que ce panneau n'a pas été utilisé).
+  if (typeof finaleRecordStartCampAlain !== "undefined" && finaleRecordStartCampAlain) {
+    campSelect.value = finaleRecordStartCampAlain;
+  }
   campLabel.appendChild(campSelect);
   row.appendChild(campLabel);
 

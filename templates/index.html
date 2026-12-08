@@ -1893,6 +1893,15 @@
         <div id="finale-pose-palette-board-slot" style="display:none; flex-direction:column; gap:4px; margin-top:6px; padding:6px; border:1px dashed var(--cc-accent); border-radius:6px;">
           <div style="font-size:0.76rem; color:var(--cc-text-muted);">Cliquez une pièce puis une case du plateau pour la poser (glisser-déposer possible aussi) :</div>
         </div>
+        <!-- Issue #188, phase 1 ("position de départ") du panneau
+             "Enregistrer une recette sur l'échiquier" — même principe EXACT
+             que #finale-pose-palette-board-slot ci-dessus (relocalisation du
+             nœud DOM réel de #finale-record-palette, jamais dupliquée) :
+             _finaleRecordPaletteRelocateToBoard()/_finaleRecordPaletteRestoreHome(),
+             static/finale_record.js. Masqué par défaut. -->
+        <div id="finale-record-palette-board-slot" style="display:none; flex-direction:column; gap:4px; margin-top:6px; padding:6px; border:1px dashed var(--cc-accent); border-radius:6px;">
+          <div style="font-size:0.76rem; color:var(--cc-text-muted);">Cliquez une pièce puis une case du plateau pour la poser (glisser-déposer possible aussi) :</div>
+        </div>
       </div>
 
       <div id="review-controls">
@@ -2876,12 +2885,13 @@
               <label><input type="radio" name="finale-gestion-source" id="finale-gestion-source-texte" value="texte" onchange="onFinaleGestionChange()"> Coller du texte</label>
               <label id="finale-gestion-source-echiquier-label"><input type="radio" name="finale-gestion-source" id="finale-gestion-source-echiquier" value="echiquier" onchange="onFinaleGestionChange()"> Position sur l'échiquier</label>
             </div>
-            <!-- Point 3 de l'issue : enregistrer une recette en jouant sur
-                 l'échiquier n'est pas demandé par CETTE issue — choix laissé
-                 visible mais grisé, avec son emplacement prévu pour une
-                 issue suivante (_finaleGestionSyncEtape2Disponibilite(),
-                 static/finale_gestion.js). -->
-            <div id="finale-gestion-echiquier-indispo" style="display:none; font-size:0.78rem; color:var(--cc-text-muted); margin-top:2px;">Enregistrement sur l'échiquier : bientôt disponible ; pour l'instant, utilisez un fichier ou du texte collé.</div>
+            <!-- Issue #188 : "Position sur l'échiquier" pour une recette
+                 ouvre désormais le panneau d'enregistrement en trois phases
+                 ci-dessous (#finale-record-panel) — n'est plus grisé (ancien
+                 message d'indisponibilité de l'issue #187, retiré). Le
+                 conteneur ci-dessous reste vide : emplacement gardé pour un
+                 futur cas d'indisponibilité. -->
+            <div id="finale-gestion-echiquier-indispo" style="display:none; font-size:0.78rem; color:var(--cc-text-muted); margin-top:2px;"></div>
           </div>
 
           <!-- Étapes 3/4 : panneaux réutilisés tels quels (issues #163/#164/
@@ -3013,7 +3023,97 @@
               <textarea id="finale-demo-add-textarea" placeholder="...ou collez un PGN ici" rows="4" style="width:100%; box-sizing:border-box; font-family:monospace; font-size:0.76rem;"></textarea>
               <button type="button" id="finale-demo-add-save-btn" onclick="finaleGestionRecetteVerifierEtEnregistrer()">Enregistrer la recette</button>
               <div id="finale-demo-add-status" style="font-size:0.78rem; color:var(--cc-text-muted);"></div>
+              <!-- #finale-gestion-recette-etape4 (construite par JS, static/
+                   finale_gestion.js) est relocalisée par static/finale_record.js
+                   dans la phase 3 ci-dessous pendant un enregistrement sur
+                   l'échiquier (issue #188) — ce panneau reste masqué pendant
+                   ce temps-là, elle y serait sinon invisible pour Alain tout
+                   en étant déjà construite/affichée par JS. -->
+              <div id="finale-gestion-recette-etape4-home" style="display:none;"></div>
               <div id="finale-gestion-recette-etape4" style="display:none; flex-direction:column; gap:6px; margin-top:4px; padding-top:6px; border-top:1px solid var(--cc-border, #555);"></div>
+            </div>
+
+            <!-- "Enregistrer une recette sur l'échiquier" (issue #188) :
+                 trois phases — (1) position de départ, réutilisant la pose
+                 existante (palette/clic/trait/légalité, static/editor.js,
+                 comme #finale-pose-panel ci-dessus, via editorRecordActive) ;
+                 (2) enregistrement des coups des deux camps, entièrement
+                 côté client (aucun appel à Stockfish/au coach), avec
+                 commentaire par coup et introduction ; (3) fin — construit
+                 le texte PGN puis le passe EXACTEMENT par le même chemin que
+                 le texte collé d'une recette (#finale-demo-add-textarea +
+                 finaleGestionRecetteVerifierEtEnregistrer() ci-dessus,
+                 jamais réécrits). static/finale_record.js. -->
+            <div id="finale-record-panel" style="display:none; flex-direction:column; gap:8px; padding:8px; border:1px solid var(--cc-border, #555); border-radius:6px;">
+              <div style="font-size:0.8rem;">
+                Posez la position de départ, jouez les coups des deux camps, commentez chaque coup, puis enregistrez — sans passer par un autre programme.
+              </div>
+
+              <div id="finale-record-phase1" style="display:flex; flex-direction:column; gap:6px;">
+                <div style="font-weight:600;">Phase 1 — Position de départ</div>
+                <div id="finale-record-palette" style="display:flex; flex-wrap:wrap; gap:4px;"></div>
+                <div id="finale-record-palette-home" style="display:none;"></div>
+                <div id="finale-record-trash" style="padding:6px; border:1px dashed var(--cc-accent); border-radius:4px; font-size:0.78rem; color:var(--cc-text-muted); text-align:center;">
+                  Glisser une pièce ici pour la retirer de l'échiquier
+                </div>
+                <div style="display:flex; gap:12px; align-items:center; flex-wrap:wrap; font-size:0.82rem;">
+                  <label><input type="radio" name="finale-record-trait" id="finale-record-trait-blancs" value="blancs" checked onchange="finaleRecordTraitChange()"> Trait aux Blancs</label>
+                  <label><input type="radio" name="finale-record-trait" value="noirs" onchange="finaleRecordTraitChange()"> Trait aux Noirs</label>
+                </div>
+                <div style="display:flex; gap:12px; align-items:center; flex-wrap:wrap; font-size:0.82rem;">
+                  <span style="color:var(--cc-text-muted);">Alain joue :</span>
+                  <label><input type="radio" name="finale-record-camp-alain" id="finale-record-camp-alain-blancs" value="blancs" checked onchange="finaleRecordCampAlainChange()"> les Blancs</label>
+                  <label><input type="radio" name="finale-record-camp-alain" id="finale-record-camp-alain-noirs" value="noirs" onchange="finaleRecordCampAlainChange()"> les Noirs</label>
+                </div>
+                <div id="finale-record-phase1-status" style="font-size:0.82rem;"></div>
+                <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
+                  <button type="button" id="finale-record-clear-btn" onclick="clearFinaleRecordBoard()">Vider</button>
+                  <button type="button" id="finale-record-validate-start-btn" onclick="finaleRecordValiderPositionDepart()" disabled>Valider la position de départ</button>
+                </div>
+              </div>
+
+              <div id="finale-record-phase2" style="display:none; flex-direction:column; gap:6px;">
+                <div style="font-weight:600;">Phase 2 — Enregistrement des coups</div>
+                <div id="finale-record-status" style="font-size:0.82rem;"></div>
+                <div id="finale-record-mate-info" style="display:none; font-size:0.82rem; font-weight:600; color:#2f7d32;"></div>
+                <div id="finale-record-promotion" style="display:none; gap:6px; flex-wrap:wrap; align-items:center;">
+                  <span style="font-size:0.8rem;">Promotion :</span>
+                  <button type="button" onclick="finaleRecordChoisirPromotion('q')">Dame</button>
+                  <button type="button" onclick="finaleRecordChoisirPromotion('r')">Tour</button>
+                  <button type="button" onclick="finaleRecordChoisirPromotion('b')">Fou</button>
+                  <button type="button" onclick="finaleRecordChoisirPromotion('n')">Cavalier</button>
+                </div>
+                <div id="finale-record-moves" style="max-height:160px; overflow-y:auto;"></div>
+                <label style="font-size:0.78rem; display:block;">Commentaire de ce coup
+                  <textarea id="finale-record-move-comment" rows="2" style="width:100%; box-sizing:border-box;" oninput="finaleRecordOnMoveCommentInput()" disabled></textarea>
+                </label>
+                <label style="font-size:0.78rem; display:block;">Introduction de la recette (commentaire placé avant le premier coup)
+                  <textarea id="finale-record-intro-comment" rows="2" style="width:100%; box-sizing:border-box;" oninput="finaleRecordOnIntroCommentInput()"></textarea>
+                </label>
+                <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
+                  <button type="button" id="finale-record-undo-btn" onclick="finaleRecordUndoMove()" disabled>Reculer d'un coup</button>
+                  <button type="button" id="finale-record-restart-btn" onclick="finaleRecordRestart()">Recommencer l'enregistrement</button>
+                  <button type="button" id="finale-record-finish-btn" onclick="finaleRecordAllerPhase3()" disabled>Terminer et vérifier</button>
+                </div>
+              </div>
+
+              <div id="finale-record-phase3" style="display:none; flex-direction:column; gap:6px;">
+                <div style="font-weight:600;">Phase 3 — Fin</div>
+                <input id="finale-record-titre" type="text" placeholder="Titre de la ligne (optionnel)" style="width:100%; box-sizing:border-box;">
+                <div id="finale-record-phase3-status" style="font-size:0.78rem; color:var(--cc-text-muted);"></div>
+                <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
+                  <button type="button" id="finale-record-verify-btn" onclick="finaleRecordTerminerEtVerifier()">Terminer et vérifier</button>
+                  <button type="button" id="finale-record-download-btn" onclick="finaleRecordTelechargerPgn()">Télécharger le PGN</button>
+                  <button type="button" id="finale-record-back-btn" onclick="finaleRecordRetourPhase2()">Retour à l'enregistrement</button>
+                </div>
+                <!-- Accueille #finale-gestion-recette-etape4 (étape 4,
+                     rattachement à une finale), relocalisée ici depuis
+                     #finale-demo-add-panel pendant un enregistrement sur
+                     l'échiquier (issue #188, static/finale_record.js) — sans
+                     quoi elle resterait construite mais invisible, son
+                     panneau d'origine restant masqué. -->
+                <div id="finale-record-etape4-slot"></div>
+              </div>
             </div>
 
           </div>
@@ -3150,6 +3250,7 @@
   <script src="{{ url_for('static', filename='editor.js') }}"></script>
   <script src="{{ url_for('static', filename='finale_pose.js') }}"></script>
   <script src="{{ url_for('static', filename='finale_hasard.js') }}"></script>
+  <script src="{{ url_for('static', filename='finale_record.js') }}"></script>
   <script src="{{ url_for('static', filename='finale_gestion.js') }}"></script>
   <script src="{{ url_for('static', filename='controls.js') }}"></script>
   <script src="{{ url_for('static', filename='mobile_game.js') }}"></script>
