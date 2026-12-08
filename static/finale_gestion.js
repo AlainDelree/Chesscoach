@@ -94,7 +94,11 @@ function updateFinaleGestionButton() {
     aideEl.textContent = "Indisponible pendant une répétition en cours. Quittez la répétition en cours pour débloquer.";
     aideEl.style.display = "";
   } else if (demoEnCours) {
-    aideEl.textContent = "Indisponible pendant une démonstration en cours. Arrêtez la démonstration en cours pour débloquer.";
+    // Issue #190, point 3 : il n'existe plus de bouton "Arrêter la
+    // démonstration" depuis le sélecteur d'étapes (voir docs/contexte/
+    // finales.md) — la seule façon de débloquer ce panneau est de changer
+    // d'étape, jamais d'"arrêter" quoi que ce soit.
+    aideEl.textContent = "Indisponible pendant une démonstration. Passez à une autre étape pour débloquer.";
     aideEl.style.display = "";
   } else {
     aideEl.style.display = "none";

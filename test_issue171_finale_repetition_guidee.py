@@ -133,10 +133,13 @@ class TestFinaleRepetitionClientStatique(unittest.TestCase):
         cls.html = (PROJECT_DIR / "templates" / "index.html").read_text()
         cls.finales_js = (PROJECT_DIR / "static" / "finales.js").read_text()
 
-    def test_bouton_repetition_present_dans_le_groupe_demonstration(self):
-        start = self.html.find('id="finale-group-demo"')
+    def test_bouton_repetition_present_sous_les_etapes_2_3(self):
+        # Issue #190 : les boutons de la répétition guidée/sans filet vivent
+        # désormais sous les étapes 2/3 du sélecteur (#finale-etape23-sous-
+        # controles), plus dans un groupe "Démonstration" séparé.
+        start = self.html.find('id="finale-etape23-sous-controles"')
         self.assertNotEqual(start, -1)
-        end = self.html.find('id="finale-group-aides"', start)
+        end = self.html.find('id="finale-etape-radio-4"', start)
         bloc = self.html[start:end]
         self.assertIn('id="finale-repetition-start-btn"', bloc)
         self.assertIn('onclick="startFinaleRepetition()"', bloc)
@@ -146,7 +149,7 @@ class TestFinaleRepetitionClientStatique(unittest.TestCase):
 
     def test_resume_propose_les_trois_actions(self):
         start = self.html.find('id="finale-repetition-resume-panel"')
-        end = self.html.find("</div>\n            </div>", start)
+        end = self.html.find('id="finale-etape-radio-4"', start)
         bloc = self.html[start:end]
         self.assertIn("finaleRepetitionRejouer()", bloc)
         self.assertIn("finaleRepetitionChoisirAutreLigne()", bloc)

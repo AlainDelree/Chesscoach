@@ -209,7 +209,12 @@ class TestFinaleGestionClientStatique(unittest.TestCase):
         self.assertIsNotNone(fonction)
         self.assertIn("btn.disabled = indisponible", fonction)
         self.assertIn("répétition en cours", fonction)
-        self.assertIn("démonstration en cours", fonction)
+        # Issue #190, point 3 : reformulé — il n'existe plus de bouton
+        # "Arrêter la démonstration" depuis le sélecteur d'étapes, seul un
+        # changement d'étape débloque le panneau.
+        self.assertIn("Indisponible pendant une démonstration.", fonction)
+        self.assertIn("Passez à une autre étape pour débloquer.", fonction)
+        self.assertNotIn("Arrêtez la démonstration", fonction)
         # Un seul message affiché à la fois (if/else if/else, jamais deux
         # affectations successives à aideEl.textContent sans alternative).
         self.assertEqual(fonction.count("aideEl.textContent ="), 2)
@@ -248,15 +253,17 @@ class TestFinaleGestionClientStatique(unittest.TestCase):
     # -- Non-régression : anciens boutons disparus de la colonne centrale ----
 
     def test_anciens_boutons_disparus(self):
-        debut_demo_group = self.html.find('id="finale-group-demo"')
-        fin_demo_group = self.html.find('id="finale-group-aides"', debut_demo_group)
-        bloc = self.html[debut_demo_group:fin_demo_group]
+        # Issue #190 : le groupe "Démonstration" (#finale-group-demo) a lui
+        # aussi disparu de la colonne centrale (ses boutons/messages vivent
+        # désormais sous les étapes 1/2/3 du sélecteur) — vérifié ici en plus
+        # des anciens boutons déjà retirés par l'issue #187.
+        self.assertNotIn('id="finale-group-demo"', self.html)
         for ancien in (
             'id="finale-demo-add-toggle-btn"', 'id="finale-add-position-toggle-btn"',
             'id="finale-group-add-position"', 'id="finale-add-position-menu"',
             'id="finale-demo-add-aide"',
         ):
-            self.assertNotIn(ancien, bloc)
+            self.assertNotIn(ancien, self.html)
 
 
 # =============================================================================

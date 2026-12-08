@@ -88,11 +88,19 @@ def test_html_trois_groupes_et_menu_ajout():
         print("  ✗ Panneau #tab-panel-finale non trouvé")
         return False
 
-    for label in ("Jouer", "Démonstration", "Aides"):
+    # Issue #190 : le groupe "Démonstration" a été retiré de la colonne
+    # centrale (ses boutons/messages vivent désormais sous les étapes 1/2/3
+    # du sélecteur, voir docs/contexte/finales.md) — il ne reste plus que
+    # "Jouer"/"Aides" comme groupes étiquetés séparés.
+    for label in ("Jouer", "Aides"):
         if f'class="finale-group-label">{label}</div>' not in panel:
             print(f"  ✗ Étiquette de groupe '{label}' absente")
             return False
-    print("  ✓ Les trois étiquettes de groupe ('Jouer'/'Démonstration'/'Aides') sont présentes")
+    print("  ✓ Les deux étiquettes de groupe ('Jouer'/'Aides') sont présentes")
+    if 'id="finale-group-demo"' in panel:
+        print("  ✗ L'ancien groupe séparé #finale-group-demo (\"Démonstration\") est encore présent")
+        return False
+    print("  ✓ Il n'existe plus de second bloc \"Démonstration\" séparé de l'étape 1")
 
     # Issue #187 : l'ancien bouton/menu "Ajouter une position" de la colonne
     # centrale a été remplacé par le panneau "Gestion des positions et des
@@ -120,7 +128,7 @@ def test_html_trois_groupes_et_menu_ajout():
 
     # "Modifier la position"/"Enregistrer dans une liste" restent dans le
     # groupe "Jouer" (concernent la position ACTIVE, pas une à ajouter).
-    jouer = _extract_block(panel, 'id="finale-group-jouer"', ['id="finale-group-demo"'])
+    jouer = _extract_block(panel, 'id="finale-group-jouer"', ['id="finale-group-aides"'])
     if jouer is None or "finale-pose-edit-again-btn" not in jouer or "finale-pose-save-panel" not in jouer:
         print("  ✗ 'Modifier la position'/'Enregistrer dans une liste' ne sont plus dans le groupe 'Jouer'")
         return False

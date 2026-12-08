@@ -2356,10 +2356,53 @@
               <div id="finale-etapes-radios" class="finale-etapes-radios" role="radiogroup" aria-label="Étape d'entraînement">
                 <label class="finale-etape-radio"><input type="radio" name="finale-etape" id="finale-etape-radio-1" value="1" onchange="onFinaleEtapeChange()"> 1. Démonstration</label>
                 <div id="finale-etape-indispo-1" class="finale-etape-indispo" style="display:none;"></div>
+                <!-- "Coup précédent"/"Coup suivant" (issue #190, point 1) :
+                     directement sous la ligne de l'étape 1, à côté de
+                     "Recommencer l'étape" (déplacé par JS dans le <label>
+                     ci-dessus) — plus de second bloc "Démonstration" séparé
+                     plus bas dans la colonne. "Voir une démonstration"
+                     (#finale-demo-toggle-btn) reste dans le DOM, câblé tel
+                     quel, mais masqué en permanence (.finale-etape-legacy-
+                     start-btn, voir plus haut) : l'étape 1 elle-même lance la
+                     démonstration. Visibilité/activation inchangées
+                     (updateFinaleDemoPrevButton()/updateFinaleDemoNextButton(),
+                     finales.js, toujours basées sur finaleDemoActive). -->
+                <div id="finale-etape1-sous-controles" class="finale-etape-sous-controles">
+                  <button type="button" id="finale-demo-toggle-btn" class="finale-etape-legacy-start-btn" onclick="toggleFinaleDemo()">Voir une démonstration</button>
+                  <button type="button" id="finale-demo-prev-btn" onclick="finaleDemoPrev()" style="display:none;">Coup précédent</button>
+                  <button type="button" id="finale-demo-next-btn" onclick="finaleDemoNext()" style="display:none;">Coup suivant</button>
+                </div>
+                <!-- Issue #175 point 6, repositionnée par l'issue #190 :
+                     explication brève quand la démonstration/la répétition
+                     sont indisponibles pour une position au hasard — logique
+                     inchangée (updateFinaleDemoToggleButton(), finales.js). -->
+                <div id="finale-demo-hasard-aide" class="finale-etape-indispo" style="display:none;">Indisponible pour une position au hasard : la recette/la démonstration partent d'une position précise.</div>
                 <label class="finale-etape-radio"><input type="radio" name="finale-etape" id="finale-etape-radio-2" value="2" onchange="onFinaleEtapeChange()"> 2. Répétition guidée</label>
                 <div id="finale-etape-indispo-2" class="finale-etape-indispo" style="display:none;"></div>
                 <label class="finale-etape-radio"><input type="radio" name="finale-etape" id="finale-etape-radio-3" value="3" onchange="onFinaleEtapeChange()"> 3. Répétition sans filet</label>
                 <div id="finale-etape-indispo-3" class="finale-etape-indispo" style="display:none;"></div>
+                <!-- Répétition guidée/sans filet (étapes 2/3, mécanisme
+                     partagé) : boutons/messages propres déplacés ici, sous
+                     ces deux étapes, plutôt que dans un groupe "Démonstration"
+                     séparé (issue #190, point 2) — comportement INCHANGÉ
+                     (updateFinaleRepetitionButton()/finaleRepetitionQuit()/
+                     finaleRepetitionShowRecetteMove(), finales.js). -->
+                <div id="finale-etape23-sous-controles" class="finale-etape-sous-controles">
+                  <button type="button" id="finale-repetition-start-btn" class="finale-etape-legacy-start-btn" onclick="startFinaleRepetition()" style="display:none;">Répétition guidée</button>
+                  <button type="button" id="finale-repetition-quit-btn" onclick="finaleRepetitionQuit(false)" style="display:none;">Quitter la répétition</button>
+                  <button type="button" id="finale-repetition-show-move-btn" onclick="finaleRepetitionShowRecetteMove()" style="display:none;">Montrer le coup de la recette</button>
+                </div>
+                <div id="finale-repetition-aide" class="finale-etape-indispo" style="display:none;"></div>
+                <!-- Résumé de fin de ligne (point 6 de l'issue #171) : masqué
+                     tant qu'aucune répétition n'est terminée. -->
+                <div id="finale-repetition-resume-panel" class="finale-etape-sous-panel" style="display:none; flex-direction:column; gap:6px;">
+                  <div id="finale-repetition-resume-texte" style="font-size:0.84rem;"></div>
+                  <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+                    <button type="button" onclick="finaleRepetitionRejouer()">Rejouer cette ligne</button>
+                    <button type="button" onclick="finaleRepetitionChoisirAutreLigne()">Choisir une autre ligne</button>
+                    <button type="button" onclick="finaleRepetitionPasserEntrainementLibre()">Passer à l'entraînement libre contre l'adversaire</button>
+                  </div>
+                </div>
                 <label class="finale-etape-radio"><input type="radio" name="finale-etape" id="finale-etape-radio-4" value="4" onchange="onFinaleEtapeChange()" checked> 4. Adversaire varié</label>
                 <label class="finale-etape-radio"><input type="radio" name="finale-etape" id="finale-etape-radio-5" value="5" onchange="onFinaleEtapeChange()"> 5. Position au hasard</label>
                 <div id="finale-etape-indispo-5" class="finale-etape-indispo" style="display:none;"></div>
@@ -2447,64 +2490,20 @@
               </div>
             </div>
 
-            <!-- Groupe "Démonstration" (point 4 de l'issue #168, allégé par
-                 l'issue #187 point 2 bis) : ne garde que ce qui sert PENDANT
-                 une démonstration/une répétition déjà en cours
-                 (updateFinaleDemoToggleButton/updateFinaleDemoNextButton/
-                 updateFinaleDemoPrevButton/_finalePopulateDemoLigneSelect,
-                 finales.js) — "Voir une démonstration" reste toujours visible
-                 (une démonstration est toujours possible, repli Stockfish si
-                 aucun PGN, voir docs/contexte/finales.md) ; "Coup précédent"/
-                 "Coup suivant"/"Ligne" n'apparaissent que pendant une
-                 démonstration ou si plusieurs lignes existent. L'ancien
+            <!-- Le groupe "Démonstration" (point 4 de l'issue #168, allégé
+                 par l'issue #187 point 2 bis) a été retiré par l'issue #190 :
+                 "Coup précédent"/"Coup suivant" et les boutons/messages de la
+                 répétition guidée/sans filet vivent désormais directement
+                 sous les étapes 1/2/3 du sélecteur ci-dessus
+                 (#finale-etape1-sous-controles/#finale-etape23-sous-controles,
+                 voir docs/contexte/finales.md) — il n'existe plus qu'un seul
+                 endroit appelé "Démonstration" (l'étape 1 elle-même). L'ancien
                  bouton "Ajouter une recette PGN" (issue #178) et son message
-                 d'indisponibilité ont disparu de cette colonne : la recette
-                 s'ajoute désormais depuis le panneau "Gestion des positions
-                 et des démonstrations" (#finale-gestion-panel, colonne de
-                 droite, sous le panneau du coach — static/finale_gestion.js),
-                 qui réutilise #finale-demo-add-panel tel quel, seulement
-                 déplacé. -->
-            <div class="finale-group" id="finale-group-demo">
-              <div class="finale-group-label">Démonstration</div>
-              <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
-                <button type="button" id="finale-demo-toggle-btn" class="finale-etape-legacy-start-btn" onclick="toggleFinaleDemo()">Voir une démonstration</button>
-                <!-- "Coup précédent" (issue #162) : juste avant "Coup suivant",
-                     même mécanique d'affichage (masqué hors démonstration,
-                     voir updateFinaleDemoPrevButton/finales.js). -->
-                <button type="button" id="finale-demo-prev-btn" onclick="finaleDemoPrev()" style="display:none;">Coup précédent</button>
-                <button type="button" id="finale-demo-next-btn" onclick="finaleDemoNext()" style="display:none;">Coup suivant</button>
-              </div>
-              <!-- Issue #175, point 6 : explication brève quand "Voir une
-                   démonstration" est grisé pour une position au hasard
-                   (updateFinaleDemoToggleButton(), finales.js) — la
-                   démonstration/la répétition guidée dépendent d'un PGN
-                   écrit pour la position de départ RÉELLE de la finale. -->
-              <div id="finale-demo-hasard-aide" style="display:none; font-size:0.78rem; color:var(--cc-text-muted); margin-top:2px;">Indisponible pour une position au hasard : la recette/la démonstration partent d'une position précise.</div>
-              <!-- "Répétition guidée" (issue #171) : rejoue la ligne de
-                   démonstration choisie dans le menu "Ligne" ci-dessus en
-                   exigeant qu'Alain trouve lui-même le coup de la recette —
-                   visible seulement en mode finale (pas en démonstration),
-                   grisé tant qu'aucune ligne valide n'existe pour cette
-                   position ou que "Camps inversés" est cochée (la recette
-                   est écrite pour un seul camp) — voir
-                   updateFinaleRepetitionButton(), finales.js. -->
-              <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-top:6px;">
-                <button type="button" id="finale-repetition-start-btn" class="finale-etape-legacy-start-btn" onclick="startFinaleRepetition()" style="display:none;">Répétition guidée</button>
-                <button type="button" id="finale-repetition-quit-btn" onclick="finaleRepetitionQuit(false)" style="display:none;">Quitter la répétition</button>
-                <button type="button" id="finale-repetition-show-move-btn" onclick="finaleRepetitionShowRecetteMove()" style="display:none;">Montrer le coup de la recette</button>
-              </div>
-              <div id="finale-repetition-aide" style="display:none; font-size:0.78rem; color:var(--cc-text-muted); margin-top:2px;"></div>
-              <!-- Résumé de fin de ligne (point 6 de l'issue) : masqué tant
-                   qu'aucune répétition n'est terminée. -->
-              <div id="finale-repetition-resume-panel" style="display:none; flex-direction:column; gap:6px; margin-top:6px; padding:8px; border:1px solid var(--cc-border, #555); border-radius:6px;">
-                <div id="finale-repetition-resume-texte" style="font-size:0.84rem;"></div>
-                <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
-                  <button type="button" onclick="finaleRepetitionRejouer()">Rejouer cette ligne</button>
-                  <button type="button" onclick="finaleRepetitionChoisirAutreLigne()">Choisir une autre ligne</button>
-                  <button type="button" onclick="finaleRepetitionPasserEntrainementLibre()">Passer à l'entraînement libre contre l'adversaire</button>
-                </div>
-              </div>
-            </div>
+                 d'indisponibilité avaient déjà disparu de cette colonne par
+                 l'issue #187 : la recette s'ajoute depuis le panneau
+                 "Gestion des positions et des démonstrations"
+                 (#finale-gestion-panel, colonne de droite, sous le panneau du
+                 coach — static/finale_gestion.js). -->
 
             <!-- L'ancien groupe "Ajouter une position" (issue #168 point 4)
                  a été retiré de cette colonne par l'issue #187 (point 1) :

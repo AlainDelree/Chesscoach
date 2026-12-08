@@ -1225,6 +1225,25 @@
 }
 .finale-etapes-aide-liste p { margin: 0 0 6px; }
 .finale-etapes-aide-liste p:last-child { margin-bottom: 0; }
+/* Boutons propres à une étape en cours (issue #190, point 1/2) :
+   "Coup précédent"/"Coup suivant" (étape 1) et les boutons de la répétition
+   guidée/sans filet (étapes 2/3) — même indentation que .finale-etape-indispo
+   ci-dessus (27px, sous le texte de la radio) et flex-wrap pour ne jamais
+   déborder à 360px (chaque bouton garde son propre style.display, posé par
+   finales.js — ce conteneur n'a qu'un rôle de mise en page). */
+.finale-etape-sous-controles {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+  margin: 2px 0 4px 27px;
+}
+.finale-etape-sous-panel {
+  margin: 4px 0 8px 27px;
+  padding: 8px;
+  border: 1px solid var(--cc-border, #555);
+  border-radius: 6px;
+}
 .finale-etape-commencer-btn { font-weight: 700; }
 /* Issue #186 : une fois déplacé dans le <label> de l'étape en cours (voir
    _finaleUpdateCommencerEtapeButton(), finales.js), repoussé en fin de

@@ -564,18 +564,22 @@ class TestFinaleDemoAddClientStatique(unittest.TestCase):
     def test_panneau_demo_add_reutilise_dans_le_panneau_gestion(self):
         # Issue #187, point 1 : #finale-demo-add-panel vit désormais DANS
         # #finale-gestion-content (panneau "Gestion des positions et des
-        # démonstrations"), jamais dans le groupe "Démonstration" de la
-        # colonne centrale.
+        # démonstrations"), jamais dans le groupe "Étape d'entraînement" de
+        # la colonne centrale (qui, depuis l'issue #190, porte aussi "Coup
+        # précédent"/"Coup suivant" — le groupe "Démonstration" séparé
+        # d'origine a disparu).
         debut_gestion = self.html.find('id="finale-gestion-content"')
         self.assertNotEqual(debut_gestion, -1)
         fin_gestion = self.html.find('</div>\n      </div>\n    </div>', debut_gestion)
         bloc = self.html[debut_gestion:fin_gestion if fin_gestion != -1 else None]
         self.assertIn('id="finale-demo-add-panel"', bloc)
-        debut_demo_group = self.html.find('id="finale-group-demo"')
-        fin_demo_group_label = self.html.find('id="finale-demo-prev-btn"', debut_demo_group)
-        bloc_groupe_demo = self.html[debut_demo_group:fin_demo_group_label]
-        self.assertNotIn('id="finale-demo-add-panel"', bloc_groupe_demo)
-        self.assertNotIn('id="finale-demo-add-toggle-btn"', bloc_groupe_demo)
+        debut_etapes_group = self.html.find('id="finale-group-etapes"')
+        self.assertNotEqual(debut_etapes_group, -1)
+        fin_etapes_group = self.html.find('id="finale-group-jouer"', debut_etapes_group)
+        bloc_groupe_etapes = self.html[debut_etapes_group:fin_etapes_group]
+        self.assertNotIn('id="finale-demo-add-panel"', bloc_groupe_etapes)
+        self.assertNotIn('id="finale-demo-add-toggle-btn"', bloc_groupe_etapes)
+        self.assertNotIn('id="finale-group-demo"', self.html)
 
     def test_fonctions_js_definies(self):
         # updateFinaleDemoAddButton() a été supprimée par l'issue #187 : le

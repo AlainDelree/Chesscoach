@@ -323,13 +323,37 @@ visible au moment de choisir une finale. Toujours déplié et bouton masqué
 pour tout contexte où ni l'onglet ni le mode actif ne valent `"finale"`,
 comportement des autres modes strictement inchangé.
 
-**Trois groupes visibles et étiquetés** dans `#finale-extra-controls`
-("Jouer"/"Démonstration"/"Aides", `.finale-group-label`). "Modifier la
-position"/"Enregistrer dans une liste" restent dans le groupe "Jouer"
-(concernent la position ACTIVE, pas une à ajouter). "Camps inversés" (reste
-dans `#finale-picker-row`, inchangé) a une aide visible en plus de
-l'infobulle existante (`#finale-inverser-camps-aide`) quand elle est
-désactivée pour une position posée.
+**Deux groupes visibles et étiquetés** dans `#finale-extra-controls`
+("Jouer"/"Aides", `.finale-group-label` — le groupe "Démonstration" d'origine
+a été retiré par l'issue #190, voir ci-dessous). "Modifier la position"/
+"Enregistrer dans une liste" restent dans le groupe "Jouer" (concernent la
+position ACTIVE, pas une à ajouter). "Camps inversés" (reste dans
+`#finale-picker-row`, inchangé) a une aide visible en plus de l'infobulle
+existante (`#finale-inverser-camps-aide`) quand elle est désactivée pour une
+position posée.
+
+**Plus de second bloc "Démonstration" (issue #190)** : Alain avait cru que
+la démonstration ne répondait pas, faute de lien visible entre l'étape 1 du
+sélecteur ci-dessus et "Coup précédent"/"Coup suivant", affichés plus bas
+dans un groupe séparé intitulé "Démonstration" (même nom que l'étape 1,
+source de confusion). Ce groupe (`#finale-group-demo`) est supprimé :
+"Coup précédent"/"Coup suivant" (`#finale-demo-prev-btn`/`#finale-demo-
+next-btn`) et le message `#finale-demo-hasard-aide` vivent désormais dans
+`#finale-etape1-sous-controles`, directement sous la ligne de l'étape 1
+(après `#finale-etape-indispo-1`, avant l'étape 2) — même mécanique de
+visibilité qu'avant (`updateFinaleDemoPrevButton()`/
+`updateFinaleDemoNextButton()`/`updateFinaleDemoToggleButton()`, aucun
+changement de comportement, seulement de position dans le DOM). De même,
+les boutons/messages propres à la répétition guidée/sans filet (étapes 2/3,
+mécanisme partagé) vivent dans `#finale-etape23-sous-controles` +
+`#finale-repetition-aide` + `#finale-repetition-resume-panel`, sous l'étape
+3 (après `#finale-etape-indispo-3`, avant l'étape 4). `#finale-demo-toggle-
+btn`/`#finale-repetition-start-btn` (boutons historiques déjà masqués en
+permanence, voir plus haut) ont simplement été déplacés avec le reste —
+toujours câblés tels quels, jamais supprimés. Classe CSS dédiée
+`.finale-etape-sous-controles` (`board.css`) : même indentation que
+`.finale-etape-indispo` (27px, sous le texte de la radio), `flex-wrap:wrap`
+pour ne jamais déborder à 360px.
 
 Le menu repliable "Ajouter une position" et le bouton "Ajouter une recette
 PGN" de la colonne centrale ont été retirés par l'issue #187 — voir
@@ -1139,8 +1163,11 @@ que les autres boutons dépendant de `finaleDemoActive`/
 `finaleRepetitionActive`) — grisé et replié automatiquement pendant une
 démonstration/répétition en cours, avec une seule phrase d'explication à
 la fois (jamais empilée avec une autre), distincte selon la cause
-("Quittez la répétition en cours..."/"Arrêtez la démonstration en
-cours...").
+("Quittez la répétition en cours..." — bouton `#finale-repetition-quit-btn`
+réellement disponible — / "Indisponible pendant une démonstration. Passez à
+une autre étape pour débloquer." — reformulé par l'issue #190 : il n'existe
+plus de bouton "Arrêter la démonstration" depuis le sélecteur d'étapes,
+seul un changement d'étape l'interrompt, voir plus bas).
 
 ## Enregistrer une recette sur l'échiquier (issue #188)
 
