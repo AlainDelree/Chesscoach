@@ -2150,8 +2150,25 @@ function _finaleRepetitionForceStopLocal() {
 function startFinaleRepetition() {
   const statusEl = document.getElementById("finale-status");
   if (!finaleActive) return;
-  const btn = document.getElementById("finale-repetition-start-btn");
-  if (btn && btn.disabled && !finaleRepetitionActive) return;
+  // Issue #189 : les VRAIES raisons de bloquer (pas de ligne de recette
+  // valide / "Camps inversés") sont revérifiées ICI, jamais via le
+  // `.disabled` du bouton historique masqué #finale-repetition-start-btn
+  // (updateFinaleRepetitionButton) — celui-ci inclut AUSSI `finaleDemoActive`,
+  // condition qui a un sens pour CE bouton (resté visible mais désactivé
+  // pendant une démonstration, inutile de le recalculer) mais qui n'a plus
+  // lieu d'être pour cette fonction depuis le sélecteur d'étapes (issue
+  // #186) : choisir l'étape 2/3 alors que l'étape 1 est en cours doit
+  // justement pouvoir abandonner la démonstration pour démarrer la
+  // répétition (déjà fait plus bas, `finaleDemoActive = false`), exactement
+  // comme startFinaleDemo() sait déjà abandonner une répétition en cours.
+  // Avant ce correctif, ce retour anticipé empêchait toute transition
+  // depuis l'étape 1 : la démonstration restait "active" indéfiniment côté
+  // client (jamais arrêtée ni côté client ni côté serveur), ce qui à son
+  // tour bloquait tout nouvel essai des étapes 1/2/3 (voir
+  // docs/contexte/finales.md) jusqu'au passage par l'étape 4/5 — seules à
+  // réinitialiser `finaleDemoActive` via `finale_started`.
+  const hasValidLine = finaleDemoLignes.some((l) => l.valide);
+  if (!finaleRepetitionActive && (!hasValidLine || finaleCurrentInversee)) return;
 
   let id = "";
   if (!finaleCurrentIsPose) {

@@ -187,6 +187,31 @@ Corrigé par deux changements indépendants, mais nécessaires ensemble :
   ainsi proprement le tirage au hasard en cours, sans aucune action
   manuelle (rechoisir la finale, recharger la page).
 
+**L'étape 1 bloquait les étapes 2/3 jusqu'au passage par la 4 ou la 5
+(issue #189)** : constat d'Alain — en passant par les étapes dans l'ordre
+5, 4, 3, 2, tout fonctionne ; dès que l'étape 1 (Démonstration) est
+choisie, elle ne redémarre plus et les étapes 2/3 restent bloquées
+jusqu'à repasser par la 4 ou la 5. Cause entièrement CÔTÉ CLIENT, présente
+dès l'issue #177 (jamais introduite par #186/#187) :
+`startFinaleRepetition()` (étapes 2/3) retournait tôt dès que le bouton
+historique masqué `#finale-repetition-start-btn` était `.disabled` — or
+`updateFinaleRepetitionButton()` grise CE bouton notamment quand
+`finaleDemoActive` est vrai (pensé pour l'ANCIENNE interface à bouton
+séparé, où il fallait d'abord arrêter la démonstration). Depuis le
+sélecteur d'étapes, choisir 2/3 directement depuis l'étape 1 appelle
+`startFinaleRepetition()` SANS passer par cet arrêt préalable : le retour
+anticipé empêchait alors tout (aucun événement réseau émis,
+`finaleDemoActive` jamais remis à `false`), ce qui bloquait à son tour
+tout nouvel essai des étapes 1/2/3 (étape 1 : `_finaleEtapeEnCours(1)` la
+croit déjà en cours, ne relance rien). Seules les étapes 4/5 émettent
+`finale_start`/`finale_start_position`, dont `finale_started` remet
+explicitement `finaleDemoActive = false` — d'où le déblocage observé.
+Corrigé en revalidant directement, dans `startFinaleRepetition()`, les
+VRAIES raisons de bloquer (aucune ligne de recette valide, "Camps
+inversés") plutôt que le `.disabled` de ce bouton — la fonction peut
+désormais abandonner une démonstration en cours, comme `startFinaleDemo()`
+sait déjà abandonner une répétition en cours.
+
 **Messages "indisponible" du groupe "Démonstration" (issue #181 point 6)** :
 plusieurs textes pouvaient s'empiler pour une position au hasard
 (`#finale-demo-hasard-aide` et `#finale-repetition-aide`, plus l'aide de
