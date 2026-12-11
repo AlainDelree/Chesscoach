@@ -1008,6 +1008,15 @@ function onFinaleEtapeChange() {
   if (!n || n < 1 || n > 5) return;
   const precedente = finaleEtapeChoisie;
   if (_finaleEtapeEnCours(n)) {
+    // Issue #191 : l'étape "réellement en cours" après un écart de la
+    // recette à l'étape 3 (sans filet) est désormais l'étape 4 (entraînement
+    // ordinaire, _finaleEtapeEnCours(4) devient vrai dès que
+    // finaleRepetitionActive repasse à false) — ce cas passe par CETTE
+    // branche de retour anticipé (rien à relancer), qui ne nettoyait jusque
+    // là aucun état propre à l'étape 3 : le cadre "Recette abandonnée"
+    // restait affiché indéfiniment. Masqué ici dès que la sélection change
+    // réellement (jamais pour un simple re-clic sur l'étape déjà choisie).
+    if (n !== precedente) _finaleRepetitionHideResume();
     finaleEtapeChoisie = n;
     _finaleEtapeStorageSet(n);
     updateFinaleEtapeSelector();
@@ -1020,6 +1029,14 @@ function onFinaleEtapeChange() {
     if (radioPrecedente) radioPrecedente.checked = true;
     return;
   }
+  // Issue #191 : hors de la branche ci-dessus, le changement d'étape relance
+  // toujours une fonction qui finit par recevoir finale_started/
+  // finale_demo_started (ou appelle startFinaleRepetition(), qui masque déjà
+  // ce cadre lui-même) — masqué ici en plus, tout de suite, pour qu'il
+  // disparaisse dès le changement plutôt qu'après l'aller-retour réseau
+  // (notamment pour l'étape 5, qui génère d'abord la position au hasard
+  // avant d'émettre finale_start_position).
+  if (n !== precedente) _finaleRepetitionHideResume();
   finaleEtapeChoisie = n;
   _finaleEtapeStorageSet(n);
   // Issue #186, point 4 : revenir à l'étape 1/2/3 depuis une position tirée

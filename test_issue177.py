@@ -39,6 +39,7 @@ from unittest.mock import patch
 
 import chess
 
+from aide_tests_blocs import extraire_bloc_accolades
 from engine_stockfish import find_stockfish
 from test_issue128 import _patch_config_paths_vers_tmp, _restaure_config_paths
 
@@ -228,6 +229,26 @@ class TestFinaleEtapesClientStatique(unittest.TestCase):
         self.assertIn("coup_recette_uci", bloc)
         self.assertIn("_finaleRepetitionShowResumeAbandon(", bloc)
         self.assertIn("showGameOverBanner(", bloc)
+
+    def test_changement_etape_masque_le_cadre_recette_abandonnee(self):
+        """Issue #191 : le cadre affiché par _finaleRepetitionShowResumeAbandon()
+        (étape 3, après un écart) doit disparaître dès que l'étape sélectionnée
+        change réellement, quelle que soit l'étape d'arrivée — y compris
+        l'étape 4, "déjà en cours" juste après l'abandon (entraînement
+        ordinaire), seul cas qui ne relance aucune fonction existante."""
+        fonction = extraire_bloc_accolades(self.finales_js, "function onFinaleEtapeChange()")
+        self.assertIsNotNone(fonction)
+        # Deux occurrences : une dans la branche "étape déjà en cours" (retour
+        # anticipé, rien à relancer), une dans la branche normale (avant de
+        # relancer démonstration/répétition/entraînement/hasard) — chacune
+        # gardée par `n !== precedente` pour ne jamais masquer le cadre sur un
+        # simple re-clic de l'étape déjà choisie.
+        self.assertEqual(fonction.count("if (n !== precedente) _finaleRepetitionHideResume();"), 2)
+        idx_en_cours = fonction.find("_finaleEtapeEnCours(n)")
+        idx_premier_masquage = fonction.find("_finaleRepetitionHideResume();")
+        self.assertNotEqual(idx_en_cours, -1)
+        self.assertNotEqual(idx_premier_masquage, -1)
+        self.assertLess(idx_en_cours, idx_premier_masquage)
 
     # ── Backend (câblage, pas de comportement — voir Partie 2) ──────────
 

@@ -250,6 +250,11 @@ dédiées), bandeau d'avertissement (voir plus bas) ou bandeau de fin de
 partie si `game_over`, résumé affiché à l'ABANDON (pas seulement en fin de
 ligne). Aucun appel au LLM/au coach, ni à `_evaluer_coup_hors_recette_finale`
 (nuance réservée à l'étape 2) — voir `test_issue177.py`.
+Ce résumé d'abandon (`#finale-repetition-resume-panel`, `_finaleRepetitionHideResume()`)
+est masqué dès que l'étape sélectionnée change réellement (issue #191,
+`onFinaleEtapeChange()`), quelle que soit l'étape d'arrivée — y compris
+l'étape 4, qui est déjà "en cours" juste après l'abandon (entraînement
+ordinaire) et ne relance donc rien d'autre.
 
 **Message du coup annulé, étape 2** (`finale_repetition_refus`, point 6 de
 l'issue — "le message actuel est trop discret", retour d'Alain) : en plus
