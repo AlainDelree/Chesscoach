@@ -82,6 +82,12 @@ function startFinaleRandomPosition() {
   const btn = document.getElementById("finale-random-start-btn");
   if (btn && btn.disabled) return;
 
+  // Issue #192 : "Position au hasard"/"Autre position au hasard" lance une
+  // position entièrement nouvelle — un bandeau d'avertissement resté
+  // affiché depuis l'étape 2/3 n'a plus de sens (jamais le bandeau de fin
+  // de partie, préservé par _finaleHideAvertissementSiAffiche()).
+  if (typeof _finaleHideAvertissementSiAffiche === "function") _finaleHideAvertissementSiAffiche();
+
   // Déjà sur une position au hasard : "Autre position au hasard" régénère
   // depuis la même finale de bibliothèque, sans relire le menu (qui ne
   // correspond plus forcément à une sélection active, issue #164).

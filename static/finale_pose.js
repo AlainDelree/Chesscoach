@@ -310,6 +310,11 @@ function lancerPositionPosee(confirmerPosition) {
   _finalePoseStartDescription = description;
   _finalePoseStartHasard = false; // (issue #175) une pose manuelle n'est jamais un tirage au hasard
   _finalePoseSaveLastPosition();
+  // Issue #192 : poser une position lance une partie entièrement nouvelle —
+  // un bandeau d'avertissement resté affiché depuis l'étape 2/3 n'a plus de
+  // sens (jamais le bandeau de fin de partie, préservé par
+  // _finaleHideAvertissementSiAffiche()).
+  if (typeof _finaleHideAvertissementSiAffiche === "function") _finaleHideAvertissementSiAffiche();
   // Issue #186, point 5 : ouverture explicite d'une position posée — même
   // étape par défaut (première disponible) qu'un choix dans la liste
   // "Finales"/"Mats", voir onFinaleSelectChange (finales.js).
@@ -326,6 +331,10 @@ function lancerPositionPosee(confirmerPosition) {
 // nouveau tirage), avec démonstration/répétition guidée toujours désactivées.
 function relancerPositionPosee() {
   if (!_finalePoseStartFen || !_finalePoseStartCampAlain) return;
+  // Issue #192 : même raison que lancerPositionPosee() ci-dessus — "Recommencer
+  // cette finale"/"Recommencer l'étape"/"Rejouer cette position" relancent
+  // cette même position posée/au hasard depuis sa FEN de départ.
+  if (typeof _finaleHideAvertissementSiAffiche === "function") _finaleHideAvertissementSiAffiche();
   socket.emit("finale_start_position", {
     fen: _finalePoseStartFen,
     camp_alain: _finalePoseStartCampAlain,

@@ -58,6 +58,8 @@ class TestFinaleEtapesClientStatique(unittest.TestCase):
         cls.finales_js = (PROJECT_DIR / "static" / "finales.js").read_text()
         cls.board_css = (PROJECT_DIR / "static" / "board.css").read_text()
         cls.app_py = (PROJECT_DIR / "app.py").read_text()
+        cls.finale_hasard_js = (PROJECT_DIR / "static" / "finale_hasard.js").read_text()
+        cls.finale_pose_js = (PROJECT_DIR / "static" / "finale_pose.js").read_text()
 
     # ── Sélecteur, bouton, légendes ─────────────────────────────────────
 
@@ -249,6 +251,67 @@ class TestFinaleEtapesClientStatique(unittest.TestCase):
         self.assertNotEqual(idx_en_cours, -1)
         self.assertNotEqual(idx_premier_masquage, -1)
         self.assertLess(idx_en_cours, idx_premier_masquage)
+
+    def test_helper_masque_avertissement_sans_toucher_fin_de_partie(self):
+        """Issue #192 : _finaleHideAvertissementSiAffiche() ne doit appeler
+        hideGameOverBanner() QUE si le bandeau affiche la catégorie
+        "avertissement" — un bandeau de fin de partie (victoire/defaite/
+        nulle/mat) doit rester affiché tel quel, jamais effacé par ce
+        nouveau mécanisme."""
+        fonction = extraire_bloc_accolades(self.finales_js, "function _finaleHideAvertissementSiAffiche()")
+        self.assertIsNotNone(fonction)
+        self.assertIn('classList.contains("game-over-banner--avertissement")', fonction)
+        self.assertIn("hideGameOverBanner();", fonction)
+        # La condition encadre bien l'appel (jamais un appel inconditionnel
+        # suivi d'un commentaire sur la condition).
+        idx_condition = fonction.find('classList.contains("game-over-banner--avertissement")')
+        idx_appel = fonction.find("hideGameOverBanner();")
+        self.assertLess(idx_condition, idx_appel)
+
+    def test_changement_etape_masque_le_bandeau_avertissement(self):
+        """Issue #192 : même garde/mêmes deux branches que le masquage du
+        cadre "Recette abandonnée" ci-dessus (issue #191) — le bandeau
+        d'avertissement (coup refusé étape 2, écart étape 3 sans fin de
+        partie) ne doit plus rester affiché après un changement d'étape."""
+        fonction = extraire_bloc_accolades(self.finales_js, "function onFinaleEtapeChange()")
+        self.assertIsNotNone(fonction)
+        self.assertEqual(fonction.count("if (n !== precedente) _finaleHideAvertissementSiAffiche();"), 2)
+        # Toujours juste après le masquage du cadre "Recette abandonnée"
+        # (issue #191), jamais avant — même ordre dans les deux branches.
+        idx_resume_1 = fonction.find("_finaleRepetitionHideResume();")
+        idx_avert_1 = fonction.find("_finaleHideAvertissementSiAffiche();")
+        self.assertNotEqual(idx_resume_1, -1)
+        self.assertNotEqual(idx_avert_1, -1)
+        self.assertLess(idx_resume_1, idx_avert_1)
+
+    def test_autres_situations_masquent_le_bandeau_avertissement(self):
+        """Issue #192, point 3 : situations propres à une étape qui rendent le
+        bandeau d'avertissement obsolète, hors changement d'étape lui-même —
+        "Quitter la répétition"/"Choisir une autre ligne" du cadre "Recette
+        abandonnée" (finaleRepetitionQuit, partagé par les deux), "Position
+        au hasard"/"Autre position au hasard" (étape 5), poser une position
+        ou relancer une position déjà posée/au hasard ("Recommencer cette
+        finale"/"Recommencer l'étape"/"Rejouer cette position" pour ces
+        cas-là). Changer de finale/mat dans la liste et relancer
+        démonstration/répétition guidée passent déjà par hideGameOverBanner()
+        de façon inconditionnelle (loadSelectedFinale/startFinaleDemo/
+        startFinaleRepetition) : déjà couverts avant cette issue, pas
+        retestés ici."""
+        fonction_quit = extraire_bloc_accolades(self.finales_js, "function finaleRepetitionQuit(restartTraining)")
+        self.assertIsNotNone(fonction_quit)
+        self.assertIn("_finaleHideAvertissementSiAffiche();", fonction_quit)
+
+        fonction_hasard = extraire_bloc_accolades(self.finale_hasard_js, "function startFinaleRandomPosition()")
+        self.assertIsNotNone(fonction_hasard)
+        self.assertIn("_finaleHideAvertissementSiAffiche();", fonction_hasard)
+
+        fonction_pose = extraire_bloc_accolades(self.finale_pose_js, "function lancerPositionPosee(confirmerPosition)")
+        self.assertIsNotNone(fonction_pose)
+        self.assertIn("_finaleHideAvertissementSiAffiche();", fonction_pose)
+
+        fonction_relance_pose = extraire_bloc_accolades(self.finale_pose_js, "function relancerPositionPosee()")
+        self.assertIsNotNone(fonction_relance_pose)
+        self.assertIn("_finaleHideAvertissementSiAffiche();", fonction_relance_pose)
 
     # ── Backend (câblage, pas de comportement — voir Partie 2) ──────────
 

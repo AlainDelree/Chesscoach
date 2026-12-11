@@ -263,9 +263,22 @@ nettement plus visible réutilise `#game-over-banner` (déjà réservé pour le
 mode finale, voir `GAME_OVER_BANNER_RESERVE_MODES`, `board.js`) — nouvelle
 catégorie `.game-over-banner--avertissement` (orange, `board.css`), icône
 "⚠", texte "Ce n'est pas le coup de la recette — votre coup a été annulé."
-+ l'explication déjà calculée. Reste affiché jusqu'au coup suivant
-(`hideGameOverBanner()`, appelée depuis `onFinaleBoardClick`) plutôt que de
-disparaître seul. En plus du bandeau, les cases départ/arrivée du coup
++ l'explication déjà calculée (même bandeau pour un écart à l'étape 3 sans
+fin de partie, voir `_finaleShowBandeauAvertissement()`). Reste affiché
+jusqu'au coup suivant (`hideGameOverBanner()`, appelée depuis
+`onFinaleBoardClick`) plutôt que de disparaître seul, ou jusqu'à ce qu'il
+devienne obsolète pour l'étape/la position en cours — masqué alors par
+`_finaleHideAvertissementSiAffiche()` (issue #192 ; distingue cette
+catégorie `game-over-banner--avertissement` d'un bandeau de FIN DE PARTIE,
+jamais effacé par ce mécanisme), appelée depuis `onFinaleEtapeChange()`
+(changement d'étape réel ou étape déjà en cours), `finaleRepetitionQuit()`
+("Quitter la répétition"/"Choisir une autre ligne" du cadre "Recette
+abandonnée"), `startFinaleRandomPosition()` et `lancerPositionPosee()`/
+`relancerPositionPosee()` — changer de finale/mat dans la liste ou relancer
+une démonstration/répétition guidée passent déjà par `hideGameOverBanner()`
+de façon inconditionnelle (`loadSelectedFinale`/`startFinaleDemo`/
+`startFinaleRepetition`), donc déjà couverts avant cette issue. En plus du
+bandeau, les cases départ/arrivée du coup
 annulé sont mises en évidence quelques secondes (`.finale-refus-from/-to`,
 orange, retirées par `setTimeout` — `_finaleHighlightRefusBriefly()` —
 jamais une animation CSS clignotante), pour que le retour de la pièce à sa

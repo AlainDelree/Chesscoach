@@ -1017,6 +1017,12 @@ function onFinaleEtapeChange() {
     // restait affiché indéfiniment. Masqué ici dès que la sélection change
     // réellement (jamais pour un simple re-clic sur l'étape déjà choisie).
     if (n !== precedente) _finaleRepetitionHideResume();
+    // Issue #192 : même garde, pour le bandeau d'avertissement (coup refusé
+    // étape 2, ou écart étape 3 sans fin de partie) — reste affiché sinon
+    // après un changement d'étape, alors qu'il ne concerne plus l'étape en
+    // cours (jamais le bandeau de fin de partie, préservé par
+    // _finaleHideAvertissementSiAffiche()).
+    if (n !== precedente) _finaleHideAvertissementSiAffiche();
     finaleEtapeChoisie = n;
     _finaleEtapeStorageSet(n);
     updateFinaleEtapeSelector();
@@ -1037,6 +1043,9 @@ function onFinaleEtapeChange() {
   // (notamment pour l'étape 5, qui génère d'abord la position au hasard
   // avant d'émettre finale_start_position).
   if (n !== precedente) _finaleRepetitionHideResume();
+  // Issue #192 : même garde/raison que ci-dessus pour le bandeau
+  // d'avertissement.
+  if (n !== precedente) _finaleHideAvertissementSiAffiche();
   finaleEtapeChoisie = n;
   _finaleEtapeStorageSet(n);
   // Issue #186, point 4 : revenir à l'étape 1/2/3 depuis une position tirée
@@ -1643,6 +1652,19 @@ function _finaleShowBandeauAvertissement(texte) {
   el.appendChild(icone);
   el.appendChild(msg);
   document.body.classList.add("game-over-active");
+}
+
+// Issue #192 : masque CE bandeau quand il devient obsolète (changement
+// d'étape, relance d'une répétition/position, etc.) SANS jamais toucher à
+// un bandeau de FIN DE PARTIE (showGameOverBanner, autres catégories
+// "victoire"/"defaite"/"nulle"/"mat") qui doit rester affiché tel quel —
+// hideGameOverBanner() seul ne fait pas cette distinction, il efface
+// n'importe quelle catégorie sans condition. Distingue les deux via la
+// classe "game-over-banner--avertissement" posée ci-dessus, seul moyen
+// déjà existant de reconnaître ce bandeau précis.
+function _finaleHideAvertissementSiAffiche() {
+  const el = document.getElementById("game-over-banner");
+  if (el && el.classList.contains("game-over-banner--avertissement")) hideGameOverBanner();
 }
 
 let _finaleRefusHighlightTimer = null;
@@ -2253,6 +2275,13 @@ function finaleRepetitionShowRecetteMove() {
 // contre l'adversaire" (restartTraining=true, résumé de fin de ligne,
 // point 6) : recharge la finale depuis sa position de départ.
 function finaleRepetitionQuit(restartTraining) {
+  // Issue #192 : le bandeau d'avertissement (coup refusé étape 2, ou écart
+  // étape 3 sans fin de partie) n'a plus de sens une fois la répétition
+  // quittée ("Quitter la répétition" ou "Choisir une autre ligne" du cadre
+  // "Recette abandonnée", voir finaleRepetitionChoisirAutreLigne ci-dessous)
+  // — jamais le bandeau de fin de partie, préservé par
+  // _finaleHideAvertissementSiAffiche().
+  _finaleHideAvertissementSiAffiche();
   if (finaleRepetitionActive) {
     socket.emit("finale_repetition_stop", {});
     _finaleRepetitionForceStopLocal();
